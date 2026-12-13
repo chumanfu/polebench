@@ -1,1 +1,55 @@
-# polebench
+# PoleBench
+
+PoleBench suggests a shotting pattern for a still-water commercial pole rig. This repository currently holds step 1: the rig data model and the shot-placement engine. There is no user interface yet.
+
+The engine is plain TypeScript with no runtime dependencies, so a later Svelte app can import it.
+
+## Engine API
+
+Import from `src/engine/index.ts`.
+
+- `createRig(draft)` builds a rig record. Lengths are millimetres. Weights are grams.
+- `validateRig(rig)` rejects a rig outside the decided limits and names the field. A hooklength that is not finer than the mainline is a warning, and the rig is still allowed.
+- `suggest(rig, options?)` places shot only for the pattern on the rig. It returns the shot list, allowance, budget, shot total, remainder, buoyancy state, and flags.
+- `applySuggestion(rig, suggestion)` copies a successful suggestion onto the rig.
+- `checkBuoyancy(shot, capacityG, allowanceG)` returns cocked, sitting high, or sitting low. The cocked band is ±0.01 g, inclusive.
+- Adjustments: `addShot`, `removeShot`, `moveShot`, `changeShotSize`, `changeHooklength`, `changeDepth`, `changeCapacity`, `changeMainlineDiameter`. Each returns a new rig and a fresh buoyancy check. Shot positions are measured from the hook, so changing hooklength length leaves those positions where they are.
+- `resolveCapacity({ capacityG, rating })` converts a decided 4×-style rating to its single gram figure. A rating that is not in the table is not converted.
+- `scoreValidationCsv(text)` reads a validation CSV in the template format and scores match, near match, or miss.
+- Unit helpers: `feetInchesToMm`, `inchesToMm`, `mmToFeetInches`, `mmToMetres`, `depthBand`.
+
+### Suggestion inputs
+
+The angler picks the pattern: `bulk-plus-droppers`, `bulk-only`, `strung`, `olivette`, or `locking-shot`.
+
+- Bulk plus droppers needs `patternOptions.dropperCount` of at least 1.
+- Strung uses `patternOptions.strungGapMm`. If that is absent, the gap is 2 in. The lowest shot sits 4 in above the hook.
+- Olivette and locking shot need `patternOptions.droppersBelowOlivette` when budget remains after the olivette. Droppers also need a dropper count.
+
+The default line-and-hook allowance is 0.02 g. Pass `allowanceG` to `suggest` to use another fixed value.
+
+Olivette gram steps are not approved yet. The engine does not invent an olivette weight. Until the owner corrects the library steps, an olivette or locking-shot suggestion fails with `olivette-steps-unavailable`. Tests and a later library can pass `olivetteStepsG`.
+
+On a deep rig, from 0.8 g, a bulk-plus-droppers or bulk-only suggestion places the bulk as an olivette when that bulk would use shot larger than No. 8. The pattern name stays the pattern the angler picked.
+
+### Scoring
+
+A match is the same pattern and a total shot weight within one chart size step. A near match is the same pattern and a total within two size steps. Position is not part of the verdict. Illustrative and spare rows do not count toward the 80% pass mark.
+
+The validation template has no dropper-count column. For a bulk-and-droppers row, the harness infers the dropper count from the recorded groups below the top group.
+
+## Tests
+
+```bash
+npm install
+npm test
+npm run typecheck
+```
+
+`npm test` runs Vitest once. The fixture `fixtures/validation-set-template.csv` holds the three illustrative rows from the validation-set template. Real counting rows will be added later.
+
+## Layout
+
+- `src/engine/` rig model, placement rules, adjustments, and validation scoring
+- `tests/` unit tests, worked-example arithmetic, and the validation harness
+- `fixtures/` validation CSV fixture
