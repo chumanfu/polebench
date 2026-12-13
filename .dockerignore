@@ -1,0 +1,12 @@
+.git
+.gitignore
+node_modules
+dist
+coverage
+dev-dist
+*.log
+.DS_Store
+Dockerfile
+docker-compose.yml
+.dockerignore
+README.md
