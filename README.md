@@ -20,6 +20,33 @@ npm run preview
 
 `npm run build` type-emits the engine to `dist/engine` and builds the PWA to `dist/web`. `npm run preview` serves that PWA build, including the service worker.
 
+## Docker
+
+The production image uses Node 20 to run `npm ci` and `npm run build`, then copies `dist/web` into unprivileged nginx. The site listens on port 8080. `dist/engine` is the TypeScript emit and is not served.
+
+```bash
+docker build -t polebench .
+docker run --rm -p 8080:8080 polebench
+```
+
+Or with Compose:
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:8080. Hashed files under `/assets/` are cached for a year. `index.html`, `sw.js`, `registerSW.js`, files matching `workbox-*.js`, and `manifest.webmanifest` are sent with `Cache-Control: no-cache` so a new deploy can be installed. Unknown paths fall back to `index.html`.
+
+The Vite dev server, with the source bind-mounted:
+
+```bash
+docker compose --profile dev up dev
+```
+
+That listens on http://localhost:5173 and starts Vite with `--host`, so the server is reachable from outside the container. A named volume holds the container's `node_modules`.
+
+PWA install and the service worker need a secure context: HTTPS, or `localhost` / `127.0.0.1`. Opening the app from another device by LAN address over plain HTTP will not register the service worker.
+
 The builder keeps the rig in progress on the device, and can save, list, open and delete named rigs in IndexedDB. There are no accounts, sync, sharing, species starter rigs, or water animation in this step.
 
 Olivette gram steps are not approved. When a pattern needs an olivette, the angler types the grams. The app does not invent an olivette weight.
