@@ -1,8 +1,28 @@
 # PoleBench
 
-PoleBench suggests a shotting pattern for a still-water commercial pole rig. This repository currently holds step 1: the rig data model and the shot-placement engine. There is no user interface yet.
+PoleBench suggests a shotting pattern for a still-water commercial pole rig. This repository holds the shot-placement engine and the step 2 builder: a mobile-first Svelte PWA that works offline after the first load.
 
-The engine is plain TypeScript with no runtime dependencies, so a later Svelte app can import it.
+The engine is plain TypeScript with no runtime dependencies. The app imports it directly.
+
+## App
+
+```bash
+npm install
+npm run dev
+```
+
+The dev server listens on port 5173. Use a phone-sized viewport. Feet and inches are the default display unit. Metres can be toggled.
+
+```bash
+npm run build
+npm run preview
+```
+
+`npm run build` type-emits the engine to `dist/engine` and builds the PWA to `dist/web`. `npm run preview` serves that PWA build, including the service worker.
+
+The builder keeps the rig in progress on the device, and can save, list, open and delete named rigs in IndexedDB. There are no accounts, sync, sharing, species starter rigs, or water animation in this step.
+
+Olivette gram steps are not approved. When a pattern needs an olivette, the angler types the grams. The app does not invent an olivette weight.
 
 ## Engine API
 
@@ -28,7 +48,7 @@ The angler picks the pattern: `bulk-plus-droppers`, `bulk-only`, `strung`, `oliv
 
 The default line-and-hook allowance is 0.02 g. Pass `allowanceG` to `suggest` to use another fixed value.
 
-Olivette gram steps are not approved yet. The engine does not invent an olivette weight. Until the owner corrects the library steps, an olivette or locking-shot suggestion fails with `olivette-steps-unavailable`. Tests and a later library can pass `olivetteStepsG`.
+Olivette gram steps are not approved yet. The engine does not invent an olivette weight. Until the owner corrects the library steps, an olivette or locking-shot suggestion fails with `olivette-steps-unavailable`. The app passes the angler's typed grams as `olivetteStepsG`.
 
 On a deep rig, from 0.8 g, a bulk-plus-droppers or bulk-only suggestion places the bulk as an olivette when that bulk would use shot larger than No. 8. The pattern name stays the pattern the angler picked.
 
@@ -41,15 +61,16 @@ The validation template has no dropper-count column. For a bulk-and-droppers row
 ## Tests
 
 ```bash
-npm install
 npm test
 npm run typecheck
 ```
 
-`npm test` runs Vitest once. The fixture `fixtures/validation-set-template.csv` holds the three illustrative rows from the validation-set template. Real counting rows will be added later.
+`npm test` runs Vitest once, including the engine tests and the builder store tests. The fixture `fixtures/validation-set-template.csv` holds the three illustrative rows from the validation-set template. Real counting rows will be added later.
 
 ## Layout
 
 - `src/engine/` rig model, placement rules, adjustments, and validation scoring
-- `tests/` unit tests, worked-example arithmetic, and the validation harness
+- `src/app/` Svelte PWA, builder screens, IndexedDB persistence
+- `tests/` engine tests and builder store tests
 - `fixtures/` validation CSV fixture
+- `public/` manifest and placeholder icons
