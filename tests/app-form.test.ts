@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import { emptyForm, parseForm, resolvedCapacity } from "../src/app/lib/form.js";
+import { formatLength, formatState, nudgeLabel } from "../src/app/lib/format.js";
+import { feetInchesToMm } from "../src/engine/index.js";
+
+describe("rig form", () => {
+  it("accepts the default bulk-plus-droppers form", () => {
+    const parsed = parseForm(emptyForm());
+    expect(parsed.ok).toBe(true);
+    expect(parsed.rig?.float.capacityG).toBe(0.4);
+    expect(parsed.rig?.pattern).toBe("bulk-plus-droppers");
+    expect(parsed.rig?.patternOptions.dropperCount).toBe(2);
+    expect(parsed.rig?.depthMm).toBeCloseTo(feetInchesToMm(4, 6), 5);
+  });
+
+  it("converts a decided 4x rating to its single gram figure", () => {
+    const form = emptyForm();
+    form.floatEntry = "rating";
+    form.ratingText = "4x16";
+    form.capacityText = "";
+    const capacity = resolvedCapacity(form);
+    expect(capacity).toMatchObject({ status: "grams", capacityG: 0.5, source: "rating" });
+    expect(parseForm(form).rig?.float.capacityG).toBe(0.5);
+  });
+
+  it("asks for grams when the rating is not in the table", () => {
+    const form = emptyForm();
+    form.floatEntry = "rating";
+    form.ratingText = "4x22";
+    form.capacityText = "";
+    const parsed = parseForm(form);
+    expect(parsed.ok).toBe(false);
+    expect(parsed.errors.some((issue) => issue.message.includes("not in the conversion table"))).toBe(true);
+  });
+
+  it("keeps Continue blocked until an olivette gram is typed", () => {
+    const form = emptyForm();
+    form.pattern = "olivette";
+    form.floatEntry = "grams";
+    form.capacityText = "1.00";
+    form.depthFeet = "8";
+    form.depthInches = "0";
+    const blocked = parseForm(form);
+    expect(blocked.ok).toBe(false);
+    expect(blocked.needsOlivetteGrams).toBe(true);
+    form.olivetteGramsText = "0.80";
+    form.droppersBelowOlivette = "no";
+    expect(parseForm(form).ok).toBe(true);
+  });
+
+  it("requires a dropper count for bulk plus droppers", () => {
+    const form = emptyForm();
+    form.dropperCountText = "";
+    expect(parseForm(form).ok).toBe(false);
+  });
+});
+
+describe("display format", () => {
+  it("shows feet and inches by default and metres when toggled", () => {
+    expect(formatLength(feetInchesToMm(4, 6), "ft-in")).toBe("4 ft 6 in");
+    expect(formatLength(feetInchesToMm(4, 6), "m")).toBe("1.37 m");
+  });
+
+  it("uses the decided presentation words and the nudge step in the current unit", () => {
+    expect(formatState("cocked", 0, 0)).toBe("Cocked");
+    expect(formatState("sitting-high", 0.1, 0)).toContain("Sitting high");
+    expect(formatState("sitting-low", 0, 0.02)).toContain("Sitting low");
+    expect(nudgeLabel("ft-in")).toBe("0.2 in");
+    expect(nudgeLabel("m")).toBe("0.005 m");
+  });
+});
