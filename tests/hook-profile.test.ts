@@ -21,7 +21,10 @@ describe("hook profile", () => {
   it("reads a named pattern when the hook is manual", () => {
     expect(hookShape({ pattern: "Guru QM1" }).shape).toBe("swept");
     expect(hookShape({ pattern: "F1 Maggot" }).shape).toBe("long-fine");
-    expect(hookShape({ pattern: "Pole Special" }).finish).toBe("nickel");
+    expect(hookShape({ pattern: "Guru QM1" }).finish).toBe("grey");
+    expect(hookShape({ pattern: "Pole Special" }).finish).toBe("bronze");
+    expect(hookShape({ pattern: "Pellet Waggler" }).shape).toBe("pellet");
+    expect(hookShape({ pattern: "X-Strong" }).shape).toBe("wide-strong");
   });
 
   it("keeps a long-shank hook taller than a pellet hook of the same size", () => {

@@ -22,8 +22,8 @@
   const shank = $derived(profile.shank * scale);
   const gape = $derived(profile.gape * scale);
   const bend = $derived(profile.bend * scale);
-  const finish = $derived(profile.finish === "nickel" ? "#1a1f22" : "#2c241c");
-  const highlight = $derived(profile.finish === "nickel" ? "#b7c0c4" : "#d2b48a");
+  const finish = $derived(profile.finish === "grey" ? "#4a463f" : "#8d6840");
+  const highlight = $derived(profile.finish === "grey" ? "#b7b1a6" : "#e0b56a");
 
   const eyeX = $derived(profile.eye === "in" ? -2.4 * scale : profile.eye === "out" ? 2.4 * scale : 0);
   const eyeY = $derived(-4.4 * scale);
@@ -41,46 +41,49 @@
   }
 
   const tip = $derived.by(() => {
-    const reach = gape * (profile.point === "offset" ? 0.7 : 0.94);
-    if (profile.point === "straight") return { x: reach, y: shank - bend * 0.28 };
-    if (profile.point === "beaked") return { x: reach - gape * 0.22, y: shank - bend * 0.18 };
-    if (profile.point === "offset") return { x: reach - gape * 0.12, y: shank - bend * 0.22 };
-    return { x: reach - gape * 0.32, y: shank - bend * 0.2 };
+    const lean =
+      profile.point === "straight"
+        ? 0.06
+        : profile.point === "beaked"
+          ? 0.12
+          : profile.point === "offset"
+            ? 0.1
+            : 0.16;
+    return { x: gape - gape * lean, y: shank * 0.34 };
   });
 
   const centerline = $derived.by(() => {
-    const sweep = profile.shape === "swept" ? 3.6 * scale : 0;
+    const sweep = profile.shape === "swept" ? 3.2 * scale : 0;
     const start = { x: sweep * 0.15, y: shankTop };
     const shankEnd = { x: 0, y: shank };
-    const bendEnd = { x: gape, y: shank + bend * 0.38 };
     const points: Point[] = [];
     for (let i = 0; i <= 6; i += 1) {
       const t = i / 6;
       points.push(cubic(start, { x: sweep, y: shank * 0.34 }, { x: sweep * 0.35, y: shank * 0.74 }, shankEnd, t));
     }
-    const bendStart = points[points.length - 1] ?? shankEnd;
-    for (let i = 1; i <= 10; i += 1) {
-      points.push(
-        cubic(
-          bendStart,
-          { x: 0, y: shank + bend },
-          { x: gape, y: shank + bend * 1.02 },
-          bendEnd,
-          i / 10,
-        ),
-      );
+    const rx = gape / 2;
+    for (let i = 1; i <= 16; i += 1) {
+      const angle = Math.PI - (Math.PI * i) / 16;
+      points.push({
+        x: rx + rx * Math.cos(angle),
+        y: shank + bend * Math.sin(angle),
+      });
     }
-    const rise = points[points.length - 1] ?? bendEnd;
+    const riseStart = points[points.length - 1] ?? { x: gape, y: shank };
+    const straightEnd = { x: gape, y: tip.y + (shank - tip.y) * 0.22 };
     for (let i = 1; i <= 8; i += 1) {
-      points.push(
-        cubic(
-          rise,
-          { x: gape, y: shank + bend * 0.08 },
-          { x: tip.x + gape * 0.06, y: tip.y + bend * 0.22 },
-          tip,
-          i / 8,
-        ),
-      );
+      const t = i / 8;
+      points.push({
+        x: riseStart.x + (straightEnd.x - riseStart.x) * t,
+        y: riseStart.y + (straightEnd.y - riseStart.y) * t,
+      });
+    }
+    for (let i = 1; i <= 4; i += 1) {
+      const t = i / 4;
+      points.push({
+        x: straightEnd.x + (tip.x - straightEnd.x) * t,
+        y: straightEnd.y + (tip.y - straightEnd.y) * t,
+      });
     }
     return points;
   });
@@ -99,7 +102,7 @@
       const nx = -dy / len;
       const ny = dx / len;
       const along = i / last;
-      const taper = along > 0.78 ? Math.max(0.08, (1 - along) / 0.22) : 1;
+      const taper = along > 0.92 ? Math.max(0.12, (1 - along) / 0.08) : 1;
       const half = (thickness * taper) / 2;
       const point = points[i]!;
       left.push({ x: point.x + nx * half, y: point.y + ny * half });
@@ -114,15 +117,15 @@
   const edge = $derived(outline(centerline, Math.max(0.45, wire * 0.34)));
 
   const barb = $derived.by(() => {
-    const back = 2.6 * scale;
-    const along = centerline[Math.max(0, centerline.length - 4)] ?? tip;
-    return `M ${along.x} ${along.y} L ${along.x - back * 0.55} ${along.y + back} L ${along.x + back * 0.15} ${along.y + back * 0.35} Z`;
+    const back = 2.4 * scale;
+    const along = centerline[Math.max(0, centerline.length - 3)] ?? tip;
+    return `M ${along.x} ${along.y} L ${along.x - back * 0.45} ${along.y + back * 0.7} L ${along.x + back * 0.1} ${along.y + back * 0.25} Z`;
   });
 </script>
 
 <g id="rig-hook-shape-{uid}" transform="translate({x} {y})" aria-hidden="true">
   <path d={body} fill={finish} />
-  <path d={edge} fill={highlight} opacity="0.42" transform="translate({-wire * 0.16} {-wire * 0.04})" />
+  <path d={edge} fill={highlight} opacity="0.38" transform="translate({-wire * 0.16} {-wire * 0.04})" />
 
   {#if profile.end === "spade"}
     <path
