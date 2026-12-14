@@ -104,4 +104,4 @@ npm run typecheck
 - `src/app/` Svelte PWA, builder screens, IndexedDB persistence
 - `tests/` engine tests and builder store tests
 - `fixtures/` validation CSV fixture
-- `public/` manifest and placeholder icons
+- `public/` manifest, PoleBench mark, and PWA icons

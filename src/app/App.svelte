@@ -6,6 +6,8 @@
   import StartScreen from "./components/StartScreen.svelte";
   import SharedRigScreen from "./components/SharedRigScreen.svelte";
   import ShareErrorScreen from "./components/ShareErrorScreen.svelte";
+  import LogoMark from "./components/LogoMark.svelte";
+  import Wordmark from "./components/Wordmark.svelte";
   import { FIRST_LOAD_OFFLINE, needsFirstConnection } from "./lib/offline";
   import { UPDATE_AVAILABLE, UPDATE_RELOAD } from "./lib/pwa-copy";
   import { applyUpdate, subscribeUpdate, updateAvailable } from "./lib/pwa-update";
@@ -41,6 +43,16 @@
   interface BeforeInstallPromptEvent extends Event {
     prompt: () => Promise<void>;
   }
+
+  const landing = $derived(
+    ready &&
+      !blocked &&
+      !shareLoading &&
+      !shareRig &&
+      !shareError &&
+      !gallery &&
+      session.screen === "start",
+  );
 
   async function refreshSaved() {
     saved = await listSavedRigs();
@@ -121,7 +133,8 @@
   }
 </script>
 
-<div class="app" class:gallery-app={gallery && !shareRig && !shareError && !shareLoading}>
+<div class="app" class:landing class:gallery-app={gallery && !shareRig && !shareError && !shareLoading}>
+  <a class="skip" href="#main">Skip to content</a>
   {#if showUpdate}
     <div class="update-banner" role="status">
       <p>{UPDATE_AVAILABLE}</p>
@@ -129,71 +142,76 @@
     </div>
   {/if}
   <header class="app-header">
-    <div>
-      <h1>PoleBench</h1>
-      <p class="muted">Still-water pole rig builder</p>
-    </div>
-    <div class="choice">
+    <button class="brand" type="button" onclick={() => persist(goToStart(session))} aria-label="PoleBench home">
+      <LogoMark size={40} compact />
+      <span class="brand-copy">
+        <Wordmark compact />
+        <span class="brand-sub">Still-water pole rigs</span>
+      </span>
+    </button>
+    <div class="unit-toggle" role="group" aria-label="Display units">
       <button type="button" class:primary={session.form.displayUnit === "ft-in"} onclick={() => persist(setUnit(session, "ft-in"))}>ft / in</button>
       <button type="button" class:primary={session.form.displayUnit === "m"} onclick={() => persist(setUnit(session, "m" as DisplayUnit))}>metres</button>
     </div>
   </header>
 
-  {#if !ready}
-    <p>Loading the builder…</p>
-  {:else if blocked}
-    <p class="error">{FIRST_LOAD_OFFLINE}</p>
-  {:else if shareLoading}
-    <p>Opening the shared rig…</p>
-  {:else if shareError}
-    <ShareErrorScreen message={shareError} onClose={closeShare} />
-  {:else if shareRig}
-    <SharedRigScreen
-      rig={shareRig}
-      onCopied={refreshSaved}
-      onOpenCopy={(record) => {
-        closeShare();
-        void persist(openSavedRig(session, record));
-      }}
-      onClose={closeShare}
-    />
-  {:else if gallery}
-    <GalleryScreen />
-  {:else}
-    {#if persistError}
-      <p class="error">{persistError}</p>
-    {/if}
-    {#if session.message}
-      <p class="error">{session.message}</p>
-    {/if}
-
-    {#if session.screen === "start"}
-      <StartScreen
-        {session}
-        {saved}
-        canContinue={hasWorkInProgress(session) || session.rig !== null}
-        canInstall={installEvent !== null}
-        onNew={() => persist(startNewRig(session))}
-        onContinue={() => persist(continueRig(session))}
-        onOpen={(record) => persist(openSavedRig(session, record))}
-        onLibraryChanged={refreshSaved}
-        onRenamed={(id, name) => persist(applyRenamedSave(session, id, name))}
-        onDuplicated={() => undefined}
-        onDeleted={(id) => persist(forgetDeletedSave(session, id))}
-        onInstall={installApp}
+  <main id="main">
+    {#if !ready}
+      <p>Loading the builder…</p>
+    {:else if blocked}
+      <p class="error">{FIRST_LOAD_OFFLINE}</p>
+    {:else if shareLoading}
+      <p>Opening the shared rig…</p>
+    {:else if shareError}
+      <ShareErrorScreen message={shareError} onClose={closeShare} />
+    {:else if shareRig}
+      <SharedRigScreen
+        rig={shareRig}
+        onCopied={refreshSaved}
+        onOpenCopy={(record) => {
+          closeShare();
+          void persist(openSavedRig(session, record));
+        }}
+        onClose={closeShare}
       />
-    {:else if session.screen === "inputs"}
-      <InputsScreen
-        {session}
-        onChange={(next) => persist(next)}
-        onBack={() => persist(goToStart(session))}
-      />
+    {:else if gallery}
+      <GalleryScreen />
     {:else}
-      <ResultScreen
-        {session}
-        onChange={(next) => persist(next)}
-        onSaved={refreshSaved}
-      />
+      {#if persistError}
+        <p class="error">{persistError}</p>
+      {/if}
+      {#if session.message}
+        <p class={session.message.toLowerCase().includes("saved") && !session.message.toLowerCase().includes("not") ? "ok" : "error"}>{session.message}</p>
+      {/if}
+
+      {#if session.screen === "start"}
+        <StartScreen
+          {session}
+          {saved}
+          canContinue={hasWorkInProgress(session) || session.rig !== null}
+          canInstall={installEvent !== null}
+          onNew={() => persist(startNewRig(session))}
+          onContinue={() => persist(continueRig(session))}
+          onOpen={(record) => persist(openSavedRig(session, record))}
+          onLibraryChanged={refreshSaved}
+          onRenamed={(id, name) => persist(applyRenamedSave(session, id, name))}
+          onDuplicated={() => undefined}
+          onDeleted={(id) => persist(forgetDeletedSave(session, id))}
+          onInstall={installApp}
+        />
+      {:else if session.screen === "inputs"}
+        <InputsScreen
+          {session}
+          onChange={(next) => persist(next)}
+          onBack={() => persist(goToStart(session))}
+        />
+      {:else}
+        <ResultScreen
+          {session}
+          onChange={(next) => persist(next)}
+          onSaved={refreshSaved}
+        />
+      {/if}
     {/if}
-  {/if}
+  </main>
 </div>
