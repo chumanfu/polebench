@@ -5,6 +5,8 @@
   import GalleryScreen from "./components/GalleryScreen.svelte";
   import StartScreen from "./components/StartScreen.svelte";
   import { FIRST_LOAD_OFFLINE, needsFirstConnection } from "./lib/offline";
+  import { UPDATE_AVAILABLE, UPDATE_RELOAD } from "./lib/pwa-copy";
+  import { applyUpdate, subscribeUpdate, updateAvailable } from "./lib/pwa-update";
   import { listSavedRigs, loadSession, saveSession } from "./lib/persist";
   import {
     continueRig,
@@ -26,6 +28,7 @@
   let blocked = $state(false);
   let installEvent = $state<BeforeInstallPromptEvent | null>(null);
   let persistError = $state<string | null>(null);
+  let showUpdate = $state(false);
 
   interface BeforeInstallPromptEvent extends Event {
     prompt: () => Promise<void>;
@@ -51,6 +54,10 @@
       installEvent = event as BeforeInstallPromptEvent;
     };
     window.addEventListener("beforeinstallprompt", onInstall);
+    showUpdate = updateAvailable();
+    const stopUpdate = subscribeUpdate(() => {
+      showUpdate = updateAvailable();
+    });
 
     void (async () => {
       blocked = await needsFirstConnection();
@@ -62,7 +69,10 @@
       ready = true;
     })();
 
-    return () => window.removeEventListener("beforeinstallprompt", onInstall);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onInstall);
+      stopUpdate();
+    };
   });
 
   async function installApp() {
@@ -73,6 +83,12 @@
 </script>
 
 <div class="app" class:gallery-app={gallery}>
+  {#if showUpdate}
+    <div class="update-banner" role="status">
+      <p>{UPDATE_AVAILABLE}</p>
+      <button class="primary" type="button" onclick={() => void applyUpdate()}>{UPDATE_RELOAD}</button>
+    </div>
+  {/if}
   <header class="app-header">
     <div>
       <h1>PoleBench</h1>
