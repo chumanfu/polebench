@@ -12,7 +12,9 @@ import {
   visibleTipFraction,
 } from "../src/app/animation/motion.js";
 import { cockMsFor, poseAt, sceneFor } from "../src/app/animation/pose.js";
-import { hookProgress, planFall, shotProgress, motionFor } from "../src/app/animation/fall.js";
+import { maxChordDeviation, pathBetween, samplePath, sagBetween } from "../src/app/animation/curve.js";
+import { hookProgress, planFall, settleShare, shotProgress, motionFor, sinkSpeed } from "../src/app/animation/fall.js";
+import { fallContext } from "../src/app/animation/pose.js";
 import { buildScene } from "../src/app/graphics/rig-geometry.js";
 import { countOvershoots, createSpring, springSettled, stepSpring } from "../src/app/animation/spring.js";
 import { idleBob, surfaceOffset } from "../src/app/animation/water.js";
@@ -447,6 +449,138 @@ describe("placement drives the fall", () => {
     expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(16);
     expect(laid.shots[0]!.x).toBeLessThan(laid.shots[laid.shots.length - 1]!.x);
     expect(laid.hook.x).toBeGreaterThan(laid.shots[laid.shots.length - 1]!.x);
+  });
+});
+
+describe("weight and curve", () => {
+  const depth = 1371.6;
+
+  it("sinks a heavier shot sooner than a lighter shot at the same place", () => {
+    const heavy = planFall(
+      [{ id: "shot", size: "No. 4", weightG: 0.2, positionMm: 220, group: "bulk" }],
+      depth,
+      "bulk-only",
+    );
+    const light = planFall(
+      [{ id: "shot", size: "No. 11", weightG: 0.03, positionMm: 220, group: "bulk" }],
+      depth,
+      "bulk-only",
+    );
+    expect(sinkSpeed(0.2, "bulk", 0.15)).toBeGreaterThan(sinkSpeed(0.03, "bulk", 0.15));
+    expect(settleShare(motionFor(heavy, "shot"))).toBeLessThan(settleShare(motionFor(light, "shot")));
+    expect(shotProgress(0.45, motionFor(heavy, "shot"))).toBeGreaterThan(shotProgress(0.45, motionFor(light, "shot")));
+  });
+
+  it("orders an olivette, a bulk, and strung small shot by how soon they are down", () => {
+    const olivette = planFall(
+      [{ id: "olive", weightG: 0.3, positionMm: 280, group: "olivette", olivetteMarkingG: 0.3 }],
+      depth,
+      "olivette",
+    );
+    const bulk = planFall(
+      [
+        { id: "b1", size: "No. 6", weightG: 0.1, positionMm: 286, group: "bulk" },
+        { id: "b2", size: "No. 6", weightG: 0.1, positionMm: 274, group: "bulk" },
+      ],
+      depth,
+      "bulk-only",
+    );
+    const strung = planFall(
+      [
+        { id: "s1", size: "No. 10", weightG: 0.04, positionMm: 240, group: "strung" },
+        { id: "s2", size: "No. 10", weightG: 0.04, positionMm: 180, group: "strung" },
+        { id: "s3", size: "No. 10", weightG: 0.04, positionMm: 120, group: "strung" },
+      ],
+      depth,
+      "strung",
+    );
+    expect(settleShare(motionFor(olivette, "olive"))).toBeLessThan(settleShare(motionFor(strung, "s3")));
+    expect(settleShare(motionFor(bulk, "b1"))).toBeLessThan(settleShare(motionFor(strung, "s2")));
+    expect(olivette.durationScale).toBeLessThan(strung.durationScale);
+    expect(bulk.durationScale).toBeLessThan(strung.durationScale);
+  });
+
+  it("takes longer to cock the same rig when the shot are lighter", () => {
+    const heavy = rig({
+      depthMm: depth,
+      shot: [
+        { id: "b1", size: "No. 4", weightG: 0.2, positionMm: 300, group: "bulk" },
+        { id: "d1", size: "No. 8", weightG: 0.06, positionMm: 160, group: "dropper" },
+      ],
+    });
+    const light = rig({
+      depthMm: depth,
+      shot: [
+        { id: "b1", size: "No. 10", weightG: 0.04, positionMm: 300, group: "bulk" },
+        { id: "d1", size: "No. 12", weightG: 0.02, positionMm: 160, group: "dropper" },
+      ],
+    });
+    expect(cockMsFor(heavy)).toBeLessThan(cockMsFor(light));
+    const heavyPlan = planFall(heavy.shot, heavy.depthMm, heavy.pattern, fallContext(heavy));
+    const lightPlan = planFall(light.shot, light.depthMm, light.pattern, fallContext(light));
+    expect(heavyPlan.durationScale).toBeLessThan(lightPlan.durationScale);
+  });
+
+  it("takes longer on a deeper string and a longer hooklength", () => {
+    const shot = [
+      { id: "b1", size: "No. 6" as const, weightG: 0.1, positionMm: 280, group: "bulk" as const },
+      { id: "d1", size: "No. 10" as const, weightG: 0.04, positionMm: 140, group: "dropper" as const },
+    ];
+    const shallow = rig({ depthMm: 700, shot });
+    const deep = rig({ depthMm: 2100, shot });
+    const longHook = rig({
+      depthMm: 1371.6,
+      shot,
+      hooklength: { lengthMm: 254, line: { source: "manual", diameterMm: 0.14 } },
+    });
+    const shortHook = rig({ depthMm: 1371.6, shot });
+    expect(cockMsFor(deep)).toBeGreaterThan(cockMsFor(shallow));
+    expect(cockMsFor(longHook)).toBeGreaterThan(cockMsFor(shortHook));
+  });
+
+  it("draws a curve between shot while the line is falling", () => {
+    const sample = rig({
+      depthMm: depth,
+      shot: [
+        { id: "b1", size: "No. 6", weightG: 0.1, positionMm: 300, group: "bulk" },
+        { id: "d1", size: "No. 10", weightG: 0.04, positionMm: 180, group: "dropper" },
+        { id: "d2", size: "No. 11", weightG: 0.03, positionMm: 100, group: "dropper" },
+      ],
+    });
+    const pose = cockPose(sample, 0.4);
+    const samples = samplePath(pose.linePath);
+    for (let i = 0; i < pose.shots.length - 1; i += 1) {
+      const a = pose.shots[i]!;
+      const b = pose.shots[i + 1]!;
+      const between = pathBetween(samples, a, b);
+      expect(between.length).toBeGreaterThan(2);
+      expect(maxChordDeviation(between, a, b)).toBeGreaterThan(1.4);
+    }
+  });
+
+  it("keeps a gentle sag once the line has settled, rather than a ruled straight edge", () => {
+    const { pose } = settledPose(
+      rig({
+        shot: [
+          { id: "b1", size: "No. 6", weightG: 0.1, positionMm: 280, group: "bulk" },
+          { id: "d1", size: "No. 10", weightG: 0.04, positionMm: 150, group: "dropper" },
+        ],
+      }),
+    );
+    const samples = samplePath(pose.linePath);
+    const a = pose.shots[0]!;
+    const b = pose.shots[1]!;
+    const sag = maxChordDeviation(pathBetween(samples, a, b), a, b);
+    expect(sag).toBeGreaterThan(0.6);
+    expect(sag).toBeLessThan(5);
+  });
+
+  it("bows a slack span away from the straight chord", () => {
+    const a = { x: 40, y: 80 };
+    const b = { x: 48, y: 160 };
+    const belly = sagBetween(a, b, 8, 5);
+    expect(belly.length).toBe(4);
+    expect(maxChordDeviation(belly, a, b)).toBeGreaterThan(6);
   });
 });
 

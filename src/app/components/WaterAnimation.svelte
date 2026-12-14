@@ -47,7 +47,7 @@
     if (bite) return biteLabel(bite.kind, buoyancy.state);
     if (heldUnder) return biteLabel("under", buoyancy.state);
     if (pose.phase === "laid") return "Laid on the water. The float is not upright yet.";
-    if (pose.phase === "cocking") return `Cocking. The line is falling from the shot positions on this rig.`;
+    if (pose.phase === "cocking") return "Cocking. Heavier shot fall first, and the line curves between them.";
     if (pose.phase === "settling") return "Settling to the cocked tip.";
     return formatState(buoyancy.state, buoyancy.gramsShortG, buoyancy.gramsOverG);
   });
