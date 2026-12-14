@@ -1,5 +1,20 @@
+import { migrateRig, type Rig } from "../../engine/index.js";
 import type { BuilderSession, SavedRigRecord } from "./session.js";
 import { createSession } from "./session.js";
+
+function migrateStoredRig(rig: Rig | null): Rig | null {
+  if (!rig) return null;
+  return migrateRig(rig);
+}
+
+function migrateSession(session: BuilderSession): BuilderSession {
+  return {
+    ...session,
+    rig: migrateStoredRig(session.rig),
+    undoStack: (session.undoStack ?? []).map((rig) => migrateRig(rig) ?? rig),
+    redoStack: (session.redoStack ?? []).map((rig) => migrateRig(rig) ?? rig),
+  };
+}
 
 const DB_NAME = "polebench";
 const DB_VERSION = 1;
@@ -31,7 +46,7 @@ export async function loadSession(): Promise<BuilderSession | null> {
     const tx = db.transaction("session", "readonly");
     const stored = await requestToPromise(tx.objectStore("session").get(SESSION_KEY));
     if (!stored || typeof stored !== "object") return null;
-    return stored as BuilderSession;
+    return migrateSession(stored as BuilderSession);
   } finally {
     db.close();
   }
@@ -52,7 +67,12 @@ export async function listSavedRigs(): Promise<SavedRigRecord[]> {
   try {
     const tx = db.transaction("rigs", "readonly");
     const rows = await requestToPromise(tx.objectStore("rigs").getAll());
-    return (rows as SavedRigRecord[]).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return (rows as SavedRigRecord[])
+      .map((row) => {
+        const rig = migrateRig(row.rig);
+        return rig ? { ...row, rig } : row;
+      })
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   } finally {
     db.close();
   }
@@ -79,7 +99,9 @@ export async function getSavedRig(id: string): Promise<SavedRigRecord | null> {
     const tx = db.transaction("rigs", "readonly");
     const stored = await requestToPromise(tx.objectStore("rigs").get(id));
     if (!stored || typeof stored !== "object") return null;
-    return stored as SavedRigRecord;
+    const record = stored as SavedRigRecord;
+    const rig = migrateRig(record.rig);
+    return rig ? { ...record, rig } : record;
   } finally {
     db.close();
   }

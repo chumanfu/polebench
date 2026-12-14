@@ -18,6 +18,8 @@ export function createRig(draft: RigDraft): Rig {
     ...(draft.pattern ? { suggestedPattern: draft.pattern } : { suggestedPattern: pattern as PatternId }),
     patternOptions: { ...(draft.patternOptions ?? {}) },
     shot: (draft.shot ?? []).map((item) => ({ ...item })),
+    suggestedShot: (draft.shot ?? []).map((item) => ({ ...item })),
+    manualOverride: false,
     allowanceG: draft.allowanceG ?? DEFAULT_ALLOWANCE_G,
     shotScaleId: SHOT_SCALE_ID,
     displayUnit: draft.displayUnit ?? "ft-in",
