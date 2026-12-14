@@ -35,11 +35,11 @@ Or with Compose:
 docker compose up --build
 ```
 
-Open http://localhost:8080. Hashed files under `/assets/` are cached for a year. `index.html`, `sw.js`, files matching `workbox-*.js`, and `manifest.webmanifest` are sent with `Cache-Control: no-cache, no-store, must-revalidate` so a new deploy can be installed. Unknown paths fall back to `index.html`.
+`docker run -p 8080:8080` is opened at http://localhost:8080. Compose publishes the same container on http://localhost:8088. An older Compose container can still be bound to port 8080 and keep showing the previous build. Hashed files under `/assets/` are cached for a year. `index.html`, `sw.js`, files matching `workbox-*.js`, and `manifest.webmanifest` are sent with `Cache-Control: no-cache, no-store, must-revalidate` so a new deploy can be installed. Unknown paths fall back to `index.html`.
 
 Compose names the image `polebench:local`. `docker compose up` without `--build` keeps a previously built image. After pulling new source, run `docker compose up --build`. If a rebuild still serves the old site, run `docker compose build --no-cache` and `docker compose up -d --force-recreate`.
 
-The installed service worker can keep showing the previous app after a rebuild. The first reload may still be the old bundle while the new worker installs. Reload again. If the page still looks unchanged, clear site data for `localhost:8080` or unregister the service worker. When an update is found, the app shows **Update available. Reload to use the new PoleBench.** and reloads onto the new bundle. The redrawn hooks are on the result drawing and at `/?gallery=1`. The still-water Presentation view is on the result screen, below Drawing.
+The installed service worker can keep showing the previous app after a rebuild. The first reload may still be the old bundle while the new worker installs. Reload again. If the page still looks unchanged, clear site data for that origin or unregister the service worker. When an update is found, the app shows **Update available. Reload to use the new PoleBench.** and reloads onto the new bundle. The redrawn hooks are on the result drawing and at `/?gallery=1`. The still-water Presentation view is on the result screen, below Drawing.
 
 The Vite dev server, with the source bind-mounted:
 
