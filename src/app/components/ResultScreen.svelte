@@ -101,15 +101,25 @@
     if (!rig) return;
     try {
       const record = await saveNamedRig(session, saveName);
-      onChange(markSaved(session, record.id, record.name));
+      change(markSaved(session, record.id, record.name));
       await onSaved();
     } catch {
-      onChange({ ...session, message: "The rig was not saved." });
+      change({ ...session, message: "The rig was not saved." });
     }
   }
 
   function diagramSvg(): SVGSVGElement | null {
     return drawingHost?.querySelector("svg.diagram") ?? null;
+  }
+
+  function clearUndoToast() {
+    undoToast = false;
+    window.clearTimeout(toastTimer);
+  }
+
+  function change(next: typeof session) {
+    clearUndoToast();
+    onChange(next);
   }
 
   function showUndoToast() {
@@ -121,15 +131,14 @@
   }
 
   function removeFromDrawing(shotId: string) {
+    const before = session.rig?.shot.length ?? 0;
     const next = removeShotFromRig(session, shotId);
-    onChange(next);
-    if (next.rig && next.rig.shot.length !== session.rig?.shot.length) showUndoToast();
+    change(next);
+    if (next.rig && next.rig.shot.length !== before) showUndoToast();
   }
 
   function undoFromToast() {
-    onChange(undo(session));
-    undoToast = false;
-    window.clearTimeout(toastTimer);
+    change(undo(session));
   }
 
   function rigForShare(): typeof rig {
@@ -200,14 +209,14 @@
     if (!rig) return;
     try {
       const record = await saveAsNamedRig(session, saveAsName || saveName);
-      onChange({
+      change({
         ...markSaved(session, record.id, record.name),
         message: "Saved as a new rig on this device. The earlier save is unchanged.",
       });
       saveAsName = `${record.name} copy`;
       await onSaved();
     } catch {
-      onChange({ ...session, message: "The rig was not saved." });
+      change({ ...session, message: "The rig was not saved." });
     }
   }
 </script>
@@ -263,7 +272,7 @@
     {/if}
     {#if edited}
       <p class="muted">Shot positions are your override of the engine placement.</p>
-      <button type="button" onclick={() => onChange(resetSuggestedPlacement(session))}>Reset to suggested placement</button>
+      <button type="button" onclick={() => change(resetSuggestedPlacement(session))}>Reset to suggested placement</button>
     {/if}
     <p class="muted">The float is checked against its rated capacity. Finish the shooting in the water.</p>
     {#if session.suggestion}
@@ -302,7 +311,7 @@
         <div bind:this={drawingHost}>
           <RigDiagram
             {rig}
-            onMove={(shotId, positionMm) => onChange(moveShotOnRig(session, shotId, positionMm))}
+            onMove={(shotId, positionMm) => change(moveShotOnRig(session, shotId, positionMm))}
             onRemove={removeFromDrawing}
           />
         </div>
@@ -326,14 +335,14 @@
           <strong>{shotLabel(shot.size, shot.olivetteMarkingG)}</strong>
           <p>{formatLength(shot.positionMm, rig.displayUnit)} from the hook · {shot.group} · {formatGrams(shot.weightG, 3)}</p>
           <div class="row">
-            <button type="button" onclick={() => onChange(nudgeShot(session, shot.id, 1))}>Up {nudgeLabel(rig.displayUnit)}</button>
-            <button type="button" onclick={() => onChange(nudgeShot(session, shot.id, -1))}>Down {nudgeLabel(rig.displayUnit)}</button>
-            <button type="button" onclick={() => onChange(removeShotFromRig(session, shot.id))}>Remove</button>
+            <button type="button" onclick={() => change(nudgeShot(session, shot.id, 1))}>Up {nudgeLabel(rig.displayUnit)}</button>
+            <button type="button" onclick={() => change(nudgeShot(session, shot.id, -1))}>Down {nudgeLabel(rig.displayUnit)}</button>
+            <button type="button" onclick={() => removeFromDrawing(shot.id)}>Remove</button>
           </div>
           {#if shot.group !== "olivette"}
             <label>
               Change size
-              <select value={shot.size} onchange={(event) => onChange(resizeShot(session, shot.id, event.currentTarget.value as (typeof SHOT_SIZES)[number]))}>
+              <select value={shot.size} onchange={(event) => change(resizeShot(session, shot.id, event.currentTarget.value as (typeof SHOT_SIZES)[number]))}>
                 {#each SHOT_SIZES as size (size)}
                   <option value={size}>{size}</option>
                 {/each}
@@ -363,7 +372,7 @@
         <label>Inches from the hook <input inputmode="decimal" bind:value={addInches} /></label>
       </div>
     {/if}
-    <button type="button" onclick={() => onChange(addShotToRig(session, addSize, addPositionMm()))}>Add shot</button>
+    <button type="button" onclick={() => change(addShotToRig(session, addSize, addPositionMm()))}>Add shot</button>
 
     {#if rig.displayUnit === "m"}
       <label>Hooklength, metres <input inputmode="decimal" bind:value={hookMetres} /></label>
@@ -373,29 +382,29 @@
         <label>Hooklength, inches <input inputmode="decimal" bind:value={hookInches} /></label>
       </div>
     {/if}
-    <button type="button" onclick={() => onChange(setHooklength(session, hooklengthMm()))}>Change hooklength</button>
+    <button type="button" onclick={() => change(setHooklength(session, hooklengthMm()))}>Change hooklength</button>
 
     {#if rig.shot.some((item) => item.group === "olivette")}
       <label>
         Olivette grams
         <input inputmode="decimal" bind:value={olivetteText} />
       </label>
-      <button type="button" onclick={() => onChange(setOlivetteGrams(session, Number(olivetteText)))}>Change olivette grams</button>
+      <button type="button" onclick={() => change(setOlivetteGrams(session, Number(olivetteText)))}>Change olivette grams</button>
     {/if}
 
     <div class="row">
-      <button type="button" disabled={session.undoStack.length === 0} onclick={() => onChange(undo(session))}>Undo</button>
-      <button type="button" disabled={session.redoStack.length === 0} onclick={() => onChange(redo(session))}>Redo</button>
+      <button type="button" disabled={session.undoStack.length === 0} onclick={() => change(undo(session))}>Undo</button>
+      <button type="button" disabled={session.redoStack.length === 0} onclick={() => change(redo(session))}>Redo</button>
     </div>
 
     {#if session.confirmSuggestAgain}
       <p class="warn">Suggest again replaces the current shot. Continue?</p>
       <div class="row">
-        <button class="primary" type="button" onclick={() => onChange(confirmSuggestAgain(session))}>Replace shot</button>
-        <button type="button" onclick={() => onChange(cancelSuggestAgain(session))}>Keep edits</button>
+        <button class="primary" type="button" onclick={() => change(confirmSuggestAgain(session))}>Replace shot</button>
+        <button type="button" onclick={() => change(cancelSuggestAgain(session))}>Keep edits</button>
       </div>
     {:else}
-      <button type="button" onclick={() => onChange(requestSuggestAgain(session))}>Suggest again</button>
+      <button type="button" onclick={() => change(requestSuggestAgain(session))}>Suggest again</button>
     {/if}
   </section>
 
@@ -417,8 +426,8 @@
       <button type="button" onclick={saveAs}>Save as a new rig</button>
     {/if}
     <div class="row">
-      <button type="button" onclick={() => onChange(goToInputs(session))}>Edit inputs</button>
-      <button type="button" onclick={() => onChange(goToStart(session))}>Home</button>
+      <button type="button" onclick={() => change(goToInputs(session))}>Edit inputs</button>
+      <button type="button" onclick={() => change(goToStart(session))}>Home</button>
     </div>
   </section>
 

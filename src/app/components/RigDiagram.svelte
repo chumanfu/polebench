@@ -38,6 +38,13 @@
     if (!draggingId || previewMm === null) return rig.shot;
     return rig.shot.map((item) => (item.id === draggingId ? { ...item, positionMm: previewMm! } : item));
   });
+  const paintShot = $derived.by(() => {
+    if (!selectedId) return displayShot;
+    return [
+      ...displayShot.filter((item) => item.id !== selectedId),
+      ...displayShot.filter((item) => item.id === selectedId),
+    ];
+  });
   const displayRig = $derived({ ...rig, shot: displayShot });
   const scene = $derived(buildScene(draggingId ? rig : displayRig, 360));
   const hookProfile = $derived(hookShape(rig.hook));
@@ -93,11 +100,36 @@
     return ((event.clientY - rect.top) / rect.height) * scene.height;
   }
 
+  function shotUnderPointer(event: PointerEvent): string | null {
+    const svg = host?.querySelector("svg.diagram");
+    const rect = svg?.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+    const x = ((event.clientX - rect.left) / rect.width) * scene.width;
+    const y = ((event.clientY - rect.top) / rect.height) * scene.height;
+    let bestId: string | null = null;
+    let bestDist = Infinity;
+    for (const shot of displayShot) {
+      const dist = Math.hypot(x - scene.lineX, y - shotY(shot.positionMm));
+      if (dist > hitR + 1) continue;
+      if (dist < bestDist - 1) {
+        bestId = shot.id;
+        bestDist = dist;
+        continue;
+      }
+      if (Math.abs(dist - bestDist) <= 1 && (shot.id === selectedId || bestId !== selectedId)) {
+        bestId = shot.id;
+        bestDist = Math.min(bestDist, dist);
+      }
+    }
+    return bestId;
+  }
+
   function onShotPointerDown(event: PointerEvent, shotId: string) {
     if (!onMove) return;
     if (event.button !== 0 && event.pointerType === "mouse") return;
     event.preventDefault();
     event.stopPropagation();
+    shotId = shotUnderPointer(event) ?? shotId;
     selectedId = shotId;
     draggingId = shotId;
     const y = svgY(event);
@@ -316,7 +348,7 @@
     </g>
 
     <g id="rig-shot-{uid}">
-      {#each displayShot as shot (shot.id)}
+      {#each paintShot as shot (shot.id)}
         {@const y = shotY(shot.positionMm)}
         {#if shot.group === "olivette"}
           {@const radii = olivetteRadiiPx(shot.olivetteMarkingG ?? shot.weightG, scene.pxPerMm)}
@@ -355,8 +387,8 @@
     {#if draggingId && liveMm !== null}
       {@const y = shotY(liveMm)}
       <g id="rig-live-distance-{uid}" aria-hidden="true">
-        <rect x={scene.lineX - 86} y={y - 28} width="72" height="18" rx="4" fill="#102027" opacity="0.92" />
-        <text x={scene.lineX - 82} y={y - 15} font-size="11" fill="#f7f1e4">{formatLength(liveMm, rig.displayUnit)}</text>
+        <rect x={scene.lineX + 28} y={y - 28} width="78" height="18" rx="4" fill="#102027" opacity="0.92" />
+        <text x={scene.lineX + 32} y={y - 15} font-size="11" fill="#f7f1e4">{formatLength(liveMm, rig.displayUnit)}</text>
       </g>
     {/if}
 
