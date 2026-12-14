@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { checkBuoyancy, type Rig } from "../../engine/index";
-  import { bandForDepth, biteAt, biteLabel, introDurationMs, type BiteKind } from "../animation/motion";
+  import { bandForDepth, introDurationMs } from "../animation/motion";
   import { cockMsFor, floatTransform, poseAt, sceneFor, type AnimationPose } from "../animation/pose";
   import { surfacePath } from "../animation/water";
   import { hookShape } from "../graphics/hook-profile";
@@ -25,9 +25,6 @@
   let playing = $state(true);
   let elapsedMs = $state(0);
   let waterPhase = $state(0);
-  let bite = $state<{ kind: BiteKind; elapsedMs: number } | null>(null);
-  let heldUnder = $state(false);
-  let queuedBite = $state<BiteKind | null>(null);
   let lastRigKey = $state("");
 
   const pose = $derived.by((): AnimationPose =>
@@ -38,14 +35,10 @@
       reducedMotion,
       playing: playing && !reducedMotion,
       waterPhase,
-      bite,
-      heldUnder,
     }),
   );
 
   const caption = $derived.by(() => {
-    if (bite) return biteLabel(bite.kind, buoyancy.state);
-    if (heldUnder) return biteLabel("under", buoyancy.state);
     if (pose.phase === "laid") return "Laid on the water. The float is not upright yet.";
     if (pose.phase === "cocking") return "Cocking. Heavier shot fall first, and the line curves between them.";
     if (pose.phase === "settling") return "Settling to the cocked tip.";
@@ -67,9 +60,6 @@
   $effect(() => {
     const key = rigKey(rig);
     if (lastRigKey && key !== lastRigKey) {
-      bite = null;
-      heldUnder = false;
-      queuedBite = null;
       elapsedMs = reducedMotion ? introMs : 0;
     }
     lastRigKey = key;
@@ -95,22 +85,6 @@
       if (playing && !reducedMotion && document.visibilityState === "visible") {
         elapsedMs += dt;
         waterPhase += dt * 0.0022;
-        if (bite) {
-          const next = bite.elapsedMs + dt;
-          const sample = biteAt(bite.kind, next, 40, false);
-          if (sample.held) {
-            heldUnder = true;
-            bite = null;
-          } else if (sample.done) {
-            bite = null;
-          } else {
-            bite = { kind: bite.kind, elapsedMs: next };
-          }
-        } else if (queuedBite && elapsedMs >= introDurationMs(bandForDepth(rig.depthMm), cockMsFor(rig))) {
-          bite = { kind: queuedBite, elapsedMs: 0 };
-          queuedBite = null;
-          heldUnder = false;
-        }
       }
       frame = requestAnimationFrame(tick);
     };
@@ -127,9 +101,6 @@
   }
 
   function replay() {
-    bite = null;
-    heldUnder = false;
-    queuedBite = null;
     waterPhase = 0;
     if (reducedMotion) {
       elapsedMs = introMs;
@@ -138,22 +109,6 @@
     }
     elapsedMs = 0;
     playing = true;
-  }
-
-  function triggerBite(kind: BiteKind) {
-    heldUnder = false;
-    if (reducedMotion) {
-      bite = { kind, elapsedMs: kind === "under" ? 1400 : 0 };
-      if (kind === "under") heldUnder = true;
-      playing = false;
-      return;
-    }
-    playing = true;
-    if (elapsedMs < introMs) {
-      queuedBite = kind;
-      return;
-    }
-    bite = { kind, elapsedMs: 0 };
   }
 
   function shotById(id: string) {
@@ -171,12 +126,6 @@
   <div class="row controls">
     <button type="button" onclick={togglePlay} disabled={reducedMotion}>{playing && !reducedMotion ? "Pause" : "Play"}</button>
     <button type="button" onclick={replay}>Replay cocking</button>
-  </div>
-  <div class="row controls">
-    <button type="button" onclick={() => triggerBite("lift")}>Bite: lift</button>
-    <button type="button" onclick={() => triggerBite("dip")}>Bite: dip</button>
-    <button type="button" onclick={() => triggerBite("slide")}>Bite: slide</button>
-    <button type="button" onclick={() => triggerBite("under")}>Bite: pulled under</button>
   </div>
 
   <svg
@@ -295,7 +244,7 @@
       stroke-linecap="round"
     />
 
-    {#if pose.labelsVisible && pose.phase !== "bite" && pose.phase !== "held"}
+    {#if pose.labelsVisible}
       <g id="rig-labels-{uid}">
         {#each scene.labels as label (label.id)}
           <rect

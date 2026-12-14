@@ -93,7 +93,7 @@
 
 <section class="card stack">
   <h2>Presentation</h2>
-  <p class="muted">Still water. Bite buttons are examples, and they do not change the shared rig.</p>
+  <p class="muted">Still water. The float cocks to the shot on this rig, then settles.</p>
   <WaterAnimation {rig} />
 </section>
 
