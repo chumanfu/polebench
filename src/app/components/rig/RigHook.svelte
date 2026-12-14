@@ -8,6 +8,7 @@
     barbed,
     profile,
     uid,
+    drawScale = 1,
   }: {
     x: number;
     y: number;
@@ -15,9 +16,11 @@
     barbed: boolean;
     profile: HookProfile;
     uid: string;
+    /** Extra scale so the still drawing can match the hook's millimetre length. */
+    drawScale?: number;
   } = $props();
 
-  const scale = $derived(hookSizeScale(size));
+  const scale = $derived(hookSizeScale(size) * drawScale);
   const wire = $derived(hookWire(profile, size));
   const shank = $derived(profile.shank * scale);
   const gape = $derived(profile.gape * scale);

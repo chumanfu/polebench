@@ -1,5 +1,5 @@
 import type { Rig, ShotItem } from "../../engine/index.js";
-import { buildScene, yForDepth, type FloatMetrics, type RigScene } from "../graphics/rig-geometry.js";
+import { buildScene, positionY, type FloatMetrics, type RigScene } from "../graphics/rig-geometry.js";
 import { curveOffset, hookProgress, motionFor, planFall, shotProgress, type FallPlan } from "./fall.js";
 import {
   bandForDepth,
@@ -96,7 +96,10 @@ function scaleFloat(metrics: FloatMetrics, scale: number): FloatMetrics {
 
 export function sceneFor(rig: Rig): RigScene {
   const base = buildScene(rig, 360);
-  const float = scaleFloat(base.float, ANIMATION_FLOAT_SCALE);
+  // Keep the animation float readable when the still drawing is true scale.
+  const readableBody = 40;
+  const scale = Math.max(ANIMATION_FLOAT_SCALE, readableBody / Math.max(base.float.bodyLength, 1));
+  const float = scaleFloat(base.float, Math.min(scale, 1.15));
   return {
     ...base,
     // Leave more of the card for the trailing line.
@@ -104,6 +107,10 @@ export function sceneFor(rig: Rig): RigScene {
     float,
     floatTop: base.waterY - float.waterlineFromTip,
   };
+}
+
+function shotY(scene: RigScene, rig: Rig, positionMm: number): number {
+  return positionY(scene, rig.depthMm, positionMm);
 }
 
 export function cockMsFor(rig: Rig): number {
@@ -228,7 +235,7 @@ export function poseAt(input: PoseInput): AnimationPose {
   const shotPoses: ShotPose[] = shots.map((shot, index) => {
     const settled = {
       x: scene.lineX + (floatX - scene.lineX),
-      y: yForDepth(shot.positionMm, rig.depthMm, scene.waterY, scene.hookY) + bob,
+      y: shotY(scene, rig, shot.positionMm) + bob,
     };
     // Trail follows the real distance from the float, so spacing stays visible on the surface.
     const fromFloat = Math.max(0, rig.depthMm - shot.positionMm);
@@ -263,8 +270,7 @@ export function poseAt(input: PoseInput): AnimationPose {
       const item = shots[i]!;
       const settledGap = Math.max(
         7,
-        yForDepth(item.positionMm, rig.depthMm, scene.waterY, scene.hookY) -
-          yForDepth(aboveItem.positionMm, rig.depthMm, scene.waterY, scene.hookY),
+        shotY(scene, rig, item.positionMm) - shotY(scene, rig, aboveItem.positionMm),
       );
       // Keep the real spacing visible while the string is still falling.
       // A lagging dropper stays below the bulk by a share of that settled gap.
@@ -306,7 +312,7 @@ export function poseAt(input: PoseInput): AnimationPose {
   };
   const joinSettled = {
     x: hookSettled.x,
-    y: yForDepth(rig.hooklength.lengthMm, rig.depthMm, scene.waterY, scene.hookY) + bob,
+    y: shotY(scene, rig, rig.hooklength.lengthMm) + bob,
   };
   const joinLaidY = scene.waterY + 3;
   const join = {

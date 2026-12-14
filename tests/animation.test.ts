@@ -367,7 +367,8 @@ describe("placement drives the fall", () => {
     const lockPose = cockPose(lockRig, 0.42);
     const bulkLead = bulkPose.shots.find((shot) => shot.id === "b1")!;
     const bulkDrop = bulkPose.shots.find((shot) => shot.id === "d2")!;
-    expect(bulkLead.y).toBeGreaterThan(bulkDrop.y - 40);
+    expect(bulkLead.y).toBeGreaterThan(sceneFor(bulkRig).waterY);
+    expect(bulkDrop.y).toBeGreaterThan(bulkLead.y - 12);
     expect(bulkPose.linePath).not.toBe(strungPose.linePath);
     expect(strungPose.linePath).not.toBe(lockPose.linePath);
     expect(lockPose.hook.y).toBeLessThan(bulkPose.hook.y);
@@ -426,7 +427,7 @@ describe("placement drives the fall", () => {
     const sample = rig({ depthMm: depth, shot: bulkLow });
     const still = buildScene(sample, 360);
     const scene = sceneFor(sample);
-    expect(scene.float.bodyLength).toBeLessThan(still.float.bodyLength * 0.7);
+    expect(scene.float.bodyLength).toBeGreaterThanOrEqual(Math.min(still.float.bodyLength, 40) - 0.01);
     expect(scene.float.bodyWidth / scene.float.bodyLength).toBeCloseTo(still.float.bodyWidth / still.float.bodyLength, 5);
     expect(scene.float.bristleLength / scene.float.bodyLength).toBeCloseTo(still.float.bristleLength / still.float.bodyLength, 5);
     const laid = poseAt({

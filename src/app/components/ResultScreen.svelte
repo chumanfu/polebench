@@ -22,6 +22,7 @@
     undo,
     type BuilderSession,
   } from "../lib/session";
+  import { loadResultView, saveResultView, type ResultView } from "../lib/result-view";
   import RigDiagram from "./RigDiagram.svelte";
   import WaterAnimation from "./WaterAnimation.svelte";
 
@@ -53,6 +54,21 @@
   let shareUrl = $state<string | null>(null);
   let shareTooLong = $state(false);
   let drawingHost = $state<HTMLDivElement | null>(null);
+  let resultView = $state<ResultView>(loadResultView());
+
+  function showView(view: ResultView) {
+    resultView = view;
+    saveResultView(view);
+  }
+
+  function onViewKey(event: KeyboardEvent) {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft" && event.key !== "Home" && event.key !== "End") return;
+    event.preventDefault();
+    const next: ResultView = event.key === "ArrowLeft" || event.key === "Home" ? "drawing" : "animation";
+    showView(next);
+    const id = next === "drawing" ? "rig-view-drawing" : "rig-view-animation";
+    document.getElementById(id)?.focus();
+  }
 
   $effect(() => {
     if (!rig) return;
@@ -195,17 +211,43 @@
   </section>
 
   <section class="card stack">
-    <h2>Drawing</h2>
-    <p class="muted">Side-on view. Positions are measured up from the hook. Drag a shot to move it.</p>
-    <div bind:this={drawingHost}>
-      <RigDiagram {rig} onMove={(shotId, positionMm) => onChange(moveShotOnRig(session, shotId, positionMm))} />
+    <h2>Rig view</h2>
+    <div class="segmented" role="tablist" aria-label="Rig view" tabindex="-1" onkeydown={onViewKey}>
+      <button
+        type="button"
+        role="tab"
+        id="rig-view-drawing"
+        aria-controls="rig-view-panel"
+        aria-selected={resultView === "drawing"}
+        tabindex={resultView === "drawing" ? 0 : -1}
+        onclick={() => showView("drawing")}
+      >Drawing</button>
+      <button
+        type="button"
+        role="tab"
+        id="rig-view-animation"
+        aria-controls="rig-view-panel"
+        aria-selected={resultView === "animation"}
+        tabindex={resultView === "animation" ? 0 : -1}
+        onclick={() => showView("animation")}
+      >Animation</button>
     </div>
-  </section>
-
-  <section class="card stack">
-    <h2>Presentation</h2>
-    <p class="muted">Still water. The float cocks to the shot on this rig. Bite buttons are examples, and they do not change the rig.</p>
-    <WaterAnimation {rig} />
+    <div id="rig-view-panel" role="tabpanel" aria-labelledby={resultView === "drawing" ? "rig-view-drawing" : "rig-view-animation"}>
+      {#if resultView === "drawing"}
+        <p class="muted">Side-on view. Positions are measured up from the hook. Drag a shot to move it.</p>
+        <div bind:this={drawingHost}>
+          <RigDiagram {rig} onMove={(shotId, positionMm) => onChange(moveShotOnRig(session, shotId, positionMm))} />
+        </div>
+      {:else}
+        <p class="muted">Still water. The float cocks to the shot on this rig. Bite buttons are examples, and they do not change the rig.</p>
+        <WaterAnimation {rig} />
+      {/if}
+    </div>
+    {#if resultView === "animation"}
+      <div class="share-drawing" aria-hidden="true" bind:this={drawingHost}>
+        <RigDiagram {rig} />
+      </div>
+    {/if}
   </section>
 
   <section class="card stack">

@@ -98,11 +98,11 @@
   />
   {#each [0.18, 0.48, 0.78] as sleeve (sleeve)}
     <rect
-      x={-3.1}
+      x={-Math.max(2.2, metrics.stemWidth * 1.15)}
       y={bodyBottom + metrics.stemLength * sleeve}
-      width="6.2"
-      height="5.5"
-      rx="1.4"
+      width={Math.max(4.4, metrics.stemWidth * 2.3)}
+      height={Math.max(3.2, metrics.stemWidth * 2.1)}
+      rx="1.2"
       fill="#d7e4ea"
       opacity="0.72"
     />
