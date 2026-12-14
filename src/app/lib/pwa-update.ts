@@ -45,11 +45,10 @@ function watchRegistration(registration: ServiceWorkerRegistration | undefined) 
 
   registration.addEventListener("updatefound", () => {
     const installing = registration.installing;
-    if (!installing) return;
+    const replacing = Boolean(registration.active);
+    if (!installing || !replacing) return;
     installing.addEventListener("statechange", () => {
-      if (installing.state === "installed" && navigator.serviceWorker.controller) {
-        markUpdate();
-      }
+      if (installing.state === "installed") markUpdate();
     });
   });
 
@@ -74,7 +73,8 @@ export function startPwaUpdates() {
     },
   });
 
+  const hadController = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (navigator.serviceWorker.controller) markUpdate();
+    if (hadController) markUpdate();
   });
 }
