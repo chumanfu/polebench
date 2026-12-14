@@ -9,6 +9,7 @@
     positionY,
     shotRadiusPx,
   } from "../graphics/rig-geometry";
+  import { REMOVE_SIZE_PX, removeButtonBox } from "../graphics/remove-button";
   import OlivetteMark from "./rig/OlivetteMark.svelte";
   import PoleFloat from "./rig/PoleFloat.svelte";
   import { hookShape } from "../graphics/hook-profile";
@@ -71,17 +72,27 @@
     const svg = host.querySelector("svg.diagram");
     const rect = svg?.getBoundingClientRect();
     const hostRect = host.getBoundingClientRect();
-    if (!rect || rect.width <= 0) {
+    if (!svg || !rect || rect.width <= 0) {
       removeBox = null;
       return;
     }
-    const y = positionY(scene, rig.depthMm, selectedShot.positionMm);
-    const cssX = ((scene.lineX + 36) / scene.width) * rect.width;
-    const cssY = (y / scene.height) * rect.height;
-    removeBox = {
-      left: rect.left - hostRect.left + cssX - 22,
-      top: rect.top - hostRect.top + cssY - 22,
-    };
+    const label = scene.labels.find((item) => item.shotIds?.includes(selectedShot.id));
+    const group = label ? svg.querySelector(`[data-label-id="${label.id}"]`) : null;
+    const pill = group?.querySelector("rect")?.getBoundingClientRect();
+    const text = group?.querySelector("text")?.getBoundingClientRect();
+    const fallbackY = positionY(scene, rig.depthMm, selectedShot.positionMm);
+    const fallbackRight = rect.left + ((scene.lineX + 28 + 148) / scene.width) * rect.width;
+    const labelRight = Math.max(pill?.right ?? fallbackRight, text?.right ?? fallbackRight);
+    const labelCenterY = pill ? (pill.top + pill.bottom) / 2 : rect.top + (fallbackY / scene.height) * rect.height;
+    const placed = removeButtonBox({
+      labelRight: labelRight - hostRect.left,
+      labelCenterY: labelCenterY - hostRect.top,
+      minLeft: 0,
+      maxRight: window.innerWidth - hostRect.left - 4,
+      minTop: -REMOVE_SIZE_PX / 2,
+      maxBottom: hostRect.height + REMOVE_SIZE_PX / 2,
+    });
+    removeBox = placed;
   }
 
   $effect(() => {
@@ -89,6 +100,7 @@
     previewMm;
     rig.shot;
     scene.height;
+    scene.labels;
     measureHit();
     placeRemove();
   });
@@ -407,6 +419,7 @@
 
     <g id="rig-labels-{uid}">
       {#each scene.labels as label (label.id)}
+        <g data-label-id={label.id}>
         <path
           d={leader(label.anchorY, label.labelY, scene.lineX + 8, scene.lineX + 28)}
           fill="none"
@@ -424,6 +437,7 @@
           stroke="#d5cbb8"
         />
         <text x={scene.lineX + 34} y={label.labelY + 4} font-size="11" fill="#1a2428">{label.text}</text>
+        </g>
       {/each}
     </g>
   </svg>
@@ -457,6 +471,7 @@
 <style>
   .diagram-edit {
     position: relative;
+    overflow: visible;
   }
 
   .diagram.editable {
