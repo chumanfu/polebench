@@ -56,8 +56,9 @@
 
   $effect(() => {
     if (!rig) return;
-    saveName = rig.name ?? session.form.name;
-    if (!saveAsName) saveAsName = saveName ? `${saveName} copy` : "";
+    const nextName = rig.name ?? session.form.name;
+    saveName = nextName;
+    if (!saveAsName) saveAsName = nextName ? `${nextName} copy` : "";
     const olivette = rig.shot.find((item) => item.group === "olivette");
     olivetteText = olivette?.olivetteMarkingG !== undefined ? String(olivette.olivetteMarkingG) : "";
   });
@@ -169,7 +170,8 @@
 
 {#if rig && buoyancy}
   <section class="card stack">
-    <h2>Suggestion</h2>
+    <p class="screen-kicker">Result</p>
+    <h2>{rig.name || "Suggestion"}</h2>
     <p>
       Float {formatGrams(rig.float.capacityG, 3)}
       {#if rig.float.rating} · rating {rig.float.rating}{/if}

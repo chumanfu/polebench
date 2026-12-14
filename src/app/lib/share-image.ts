@@ -87,14 +87,14 @@ export async function renderShareImage(rig: Rig, diagram: SVGSVGElement | null):
   canvas.width = width;
   canvas.height = height;
 
-  ctx.fillStyle = "#f4f7f6";
+  ctx.fillStyle = "#eef3f2";
   ctx.fillRect(0, 0, width, height);
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(12, 12, width - 24, height - 24);
 
   let y = pad + 8;
   wrapped.forEach((line, index) => {
-    ctx.fillStyle = "#102027";
+    ctx.fillStyle = "#102226";
     ctx.font = index === 0 ? "700 28px Segoe UI, system-ui, sans-serif" : "20px Segoe UI, system-ui, sans-serif";
     ctx.fillText(line, pad, y + 22);
     y += index === 0 ? 34 : 26;
@@ -117,7 +117,7 @@ export async function renderShareImage(rig: Rig, diagram: SVGSVGElement | null):
   }
 
   y += 28;
-  ctx.fillStyle = "#31464e";
+  ctx.fillStyle = "#3d555c";
   ctx.font = "16px Segoe UI, system-ui, sans-serif";
   ctx.fillText("PoleBench · still-water pole rig", pad, y);
 

@@ -33,7 +33,8 @@
 </script>
 
 <section class="card stack">
-  <h2>Rig inputs</h2>
+  <p class="screen-kicker">Builder</p>
+  <h2>Build a rig</h2>
   <p class="muted">The starter list is a draft for the owner to correct. You can type a figure instead.</p>
 
   <label>
@@ -220,7 +221,7 @@
       ["olivette", "Olivette"],
       ["locking-shot", "Locking shot"],
     ] as [id, label]}
-      <label class="tap">
+      <label class="tap choice-option">
         <input type="radio" name="pattern" checked={form.pattern === id} onchange={() => patch({ pattern: id as RigForm["pattern"] })} />
         {label}
       </label>

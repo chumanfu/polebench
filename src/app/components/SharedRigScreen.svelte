@@ -37,6 +37,7 @@
 </script>
 
 <section class="card stack">
+  <p class="screen-kicker">Shared rig</p>
   <h2>{title}</h2>
   <p class="banner">Read-only shared rig. You can copy it into a local rig. No account is needed.</p>
   <p>
