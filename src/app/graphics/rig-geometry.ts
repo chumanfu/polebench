@@ -272,6 +272,7 @@ export function buildScene(rig: Rig, width = 360): RigScene {
   const labels = layoutLabels(
     callouts.map((callout) => ({
       id: callout.id,
+      shotIds: callout.shotIds,
       anchorY: callout.anchorY,
       text: callout.text,
       height: LABEL_HEIGHT,

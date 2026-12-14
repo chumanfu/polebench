@@ -6,6 +6,8 @@ export interface LabelBox {
   anchorY: number;
   text: string;
   height: number;
+  /** Shots that share this label. */
+  shotIds?: string[];
 }
 
 export interface PlacedLabel extends LabelBox {
