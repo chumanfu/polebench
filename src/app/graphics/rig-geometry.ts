@@ -5,6 +5,7 @@ import {
   type Rig,
 } from "../../engine/index.js";
 import { floatProfile, type FloatProfile } from "./float-profile.js";
+import { hookExtent, hookShape } from "./hook-profile.js";
 import { groupShotCallouts, layoutLabels, type PlacedLabel } from "./label-layout.js";
 
 export interface FloatMetrics {
@@ -102,7 +103,7 @@ export function buildScene(rig: Rig, width = 360): RigScene {
   const labelRoom = Math.max(0, calloutGuess.length - 4) * 8;
   const height = 700 + labelRoom;
   const bedY = height - 64;
-  const hookY = bedY - 12;
+  const hookY = bedY - hookExtent(hookShape(rig.hook), rig.hook.size) - 14;
   const provisionalWater = 150;
   const metrics = floatMetrics(rig, buoyancy, hookY - provisionalWater);
   const floatTopWanted = provisionalWater - metrics.waterlineFromTip;

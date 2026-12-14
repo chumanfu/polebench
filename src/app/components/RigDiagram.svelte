@@ -4,6 +4,7 @@
   import { buildScene, shotRadius, yForDepth } from "../graphics/rig-geometry";
   import OlivetteMark from "./rig/OlivetteMark.svelte";
   import PoleFloat from "./rig/PoleFloat.svelte";
+  import { hookShape } from "../graphics/hook-profile";
   import RigHook from "./rig/RigHook.svelte";
   import SplitShot from "./rig/SplitShot.svelte";
 
@@ -17,6 +18,7 @@
 
   const uid = `g${Math.random().toString(36).slice(2, 9)}`;
   const scene = $derived(buildScene(rig, 360));
+  const hookProfile = $derived(hookShape(rig.hook));
   const buoyancy = $derived(checkBuoyancy(rig.shot, rig.float.capacityG, rig.allowanceG));
 
   function positionFromY(y: number): number {
@@ -132,7 +134,7 @@
       x1={scene.lineX}
       y1={scene.joinY + 6}
       x2={scene.lineX}
-      y2={scene.hookY}
+      y2={scene.hookY - 16}
       stroke="#245246"
       stroke-width="1.05"
     />
@@ -169,8 +171,15 @@
   </g>
 
   <g id="rig-hook-{uid}">
-    <RigHook x={scene.lineX} y={scene.hookY} size={rig.hook.size} barbed={rig.hook.barb === "barbed"} />
-    <text x={scene.lineX + 28} y={scene.hookY + 28} font-size="12" fill="#f7f1e4">Hook {rig.hook.size}</text>
+    <RigHook
+      x={scene.lineX}
+      y={scene.hookY}
+      size={rig.hook.size}
+      barbed={rig.hook.barb === "barbed"}
+      profile={hookProfile}
+      {uid}
+    />
+    <text x={scene.lineX + 34} y={scene.hookY + 18} font-size="12" fill="#f7f1e4">Hook {rig.hook.size}</text>
   </g>
 
   <g id="rig-labels-{uid}">
