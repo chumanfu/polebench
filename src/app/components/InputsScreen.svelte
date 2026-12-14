@@ -271,6 +271,15 @@
     Rig name, optional until you save
     <input value={form.name} oninput={(event) => patch({ name: event.currentTarget.value })} />
   </label>
+  <label>
+    Bait notes, optional
+    <input value={form.bait} oninput={(event) => patch({ bait: event.currentTarget.value })} />
+  </label>
+  <label>
+    Venue notes, optional
+    <input value={form.venue} oninput={(event) => patch({ venue: event.currentTarget.value })} />
+  </label>
+  <p class="muted">Notes stay on this device unless you include them in a share.</p>
 
   {#if parsed.errors.length > 0}
     <ul class="error">

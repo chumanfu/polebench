@@ -4,10 +4,13 @@
   import ResultScreen from "./components/ResultScreen.svelte";
   import GalleryScreen from "./components/GalleryScreen.svelte";
   import StartScreen from "./components/StartScreen.svelte";
+  import SharedRigScreen from "./components/SharedRigScreen.svelte";
+  import ShareErrorScreen from "./components/ShareErrorScreen.svelte";
   import { FIRST_LOAD_OFFLINE, needsFirstConnection } from "./lib/offline";
   import { UPDATE_AVAILABLE, UPDATE_RELOAD } from "./lib/pwa-copy";
   import { applyUpdate, subscribeUpdate, updateAvailable } from "./lib/pwa-update";
   import { listSavedRigs, loadSession, saveSession } from "./lib/persist";
+  import { decodeShareHash, isShareHash } from "./lib/share-codec";
   import {
     continueRig,
     createSession,
@@ -21,7 +24,7 @@
     type BuilderSession,
     type SavedRigRecord,
   } from "./lib/session";
-  import type { DisplayUnit } from "../engine/index";
+  import type { DisplayUnit, Rig } from "../engine/index";
 
   const gallery = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("gallery") === "1";
   let session = $state<BuilderSession>(createSession());
@@ -31,6 +34,9 @@
   let installEvent = $state<BeforeInstallPromptEvent | null>(null);
   let persistError = $state<string | null>(null);
   let showUpdate = $state(false);
+  let shareRig = $state<Rig | null>(null);
+  let shareError = $state<string | null>(null);
+  let shareLoading = $state(false);
 
   interface BeforeInstallPromptEvent extends Event {
     prompt: () => Promise<void>;
@@ -50,16 +56,45 @@
     }
   }
 
+  async function readShareHash() {
+    if (!isShareHash(window.location.hash)) {
+      shareRig = null;
+      shareError = null;
+      shareLoading = false;
+      return;
+    }
+    shareLoading = true;
+    const decoded = await decodeShareHash(window.location.hash);
+    shareLoading = false;
+    if (decoded.ok) {
+      shareRig = decoded.rig;
+      shareError = null;
+      return;
+    }
+    shareRig = null;
+    shareError = decoded.message;
+  }
+
+  function closeShare() {
+    shareRig = null;
+    shareError = null;
+    history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+  }
+
   onMount(() => {
     const onInstall = (event: Event) => {
       event.preventDefault();
       installEvent = event as BeforeInstallPromptEvent;
+    };
+    const onHash = () => {
+      void readShareHash();
     };
     window.addEventListener("beforeinstallprompt", onInstall);
     showUpdate = updateAvailable();
     const stopUpdate = subscribeUpdate(() => {
       showUpdate = updateAvailable();
     });
+    window.addEventListener("hashchange", onHash);
 
     void (async () => {
       blocked = await needsFirstConnection();
@@ -67,6 +102,7 @@
         const stored = await loadSession();
         if (stored) session = stored;
         await refreshSaved();
+        await readShareHash();
       }
       ready = true;
     })();
@@ -74,6 +110,7 @@
     return () => {
       window.removeEventListener("beforeinstallprompt", onInstall);
       stopUpdate();
+      window.removeEventListener("hashchange", onHash);
     };
   });
 
@@ -84,7 +121,7 @@
   }
 </script>
 
-<div class="app" class:gallery-app={gallery}>
+<div class="app" class:gallery-app={gallery && !shareRig && !shareError && !shareLoading}>
   {#if showUpdate}
     <div class="update-banner" role="status">
       <p>{UPDATE_AVAILABLE}</p>
@@ -102,12 +139,26 @@
     </div>
   </header>
 
-  {#if gallery}
-    <GalleryScreen />
-  {:else if !ready}
+  {#if !ready}
     <p>Loading the builder…</p>
   {:else if blocked}
     <p class="error">{FIRST_LOAD_OFFLINE}</p>
+  {:else if shareLoading}
+    <p>Opening the shared rig…</p>
+  {:else if shareError}
+    <ShareErrorScreen message={shareError} onClose={closeShare} />
+  {:else if shareRig}
+    <SharedRigScreen
+      rig={shareRig}
+      onCopied={refreshSaved}
+      onOpenCopy={(record) => {
+        closeShare();
+        void persist(openSavedRig(session, record));
+      }}
+      onClose={closeShare}
+    />
+  {:else if gallery}
+    <GalleryScreen />
   {:else}
     {#if persistError}
       <p class="error">{persistError}</p>
