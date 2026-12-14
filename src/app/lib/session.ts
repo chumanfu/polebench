@@ -284,6 +284,19 @@ export function markSaved(session: BuilderSession, id: string, name: string): Bu
   return { ...session, rig, form: { ...session.form, name }, savedId: id, message: "Rig saved on this device." };
 }
 
+/** Keep the in-progress session name in step when the library copy is renamed. */
+export function applyRenamedSave(session: BuilderSession, id: string, name: string): BuilderSession {
+  if (session.savedId !== id || !session.rig) return session;
+  const rig = { ...session.rig, name, updatedAt: new Date().toISOString() };
+  return { ...session, rig, form: { ...session.form, name }, message: null };
+}
+
+/** If the opened save was deleted, later saves create a new local record. */
+export function forgetDeletedSave(session: BuilderSession, id: string): BuilderSession {
+  if (session.savedId !== id) return session;
+  return { ...session, savedId: null, message: null };
+}
+
 export function goToInputs(session: BuilderSession): BuilderSession {
   return { ...session, screen: "inputs", confirmSuggestAgain: false };
 }

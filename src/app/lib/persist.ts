@@ -58,15 +58,11 @@ export async function listSavedRigs(): Promise<SavedRigRecord[]> {
   }
 }
 
-export async function saveNamedRig(session: BuilderSession, name: string): Promise<SavedRigRecord> {
-  if (!session.rig) throw new Error("There is no rig to save.");
-  const trimmed = name.trim() || "Untitled rig";
-  const record: SavedRigRecord = {
-    id: session.savedId ?? crypto.randomUUID(),
-    name: trimmed,
-    rig: { ...session.rig, name: trimmed, updatedAt: new Date().toISOString() },
-    updatedAt: new Date().toISOString(),
-  };
+export function displayName(name: string): string {
+  return name.trim() || "Untitled rig";
+}
+
+async function putRecord(record: SavedRigRecord): Promise<SavedRigRecord> {
   const db = await openDb();
   try {
     const tx = db.transaction("rigs", "readwrite");
@@ -75,6 +71,87 @@ export async function saveNamedRig(session: BuilderSession, name: string): Promi
     db.close();
   }
   return record;
+}
+
+export async function getSavedRig(id: string): Promise<SavedRigRecord | null> {
+  const db = await openDb();
+  try {
+    const tx = db.transaction("rigs", "readonly");
+    const stored = await requestToPromise(tx.objectStore("rigs").get(id));
+    if (!stored || typeof stored !== "object") return null;
+    return stored as SavedRigRecord;
+  } finally {
+    db.close();
+  }
+}
+
+export async function saveNamedRig(session: BuilderSession, name: string): Promise<SavedRigRecord> {
+  if (!session.rig) throw new Error("There is no rig to save.");
+  const trimmed = displayName(name);
+  const now = new Date().toISOString();
+  const record: SavedRigRecord = {
+    id: session.savedId ?? crypto.randomUUID(),
+    name: trimmed,
+    rig: { ...session.rig, name: trimmed, updatedAt: now, ...(session.rig.createdAt ? {} : { createdAt: now }) },
+    updatedAt: now,
+  };
+  return putRecord(record);
+}
+
+/**
+ * Save the current rig as a second local record. The previously opened save,
+ * if any, is left unchanged.
+ */
+export async function saveAsNamedRig(session: BuilderSession, name: string): Promise<SavedRigRecord> {
+  if (!session.rig) throw new Error("There is no rig to save.");
+  const trimmed = displayName(name);
+  const now = new Date().toISOString();
+  const record: SavedRigRecord = {
+    id: crypto.randomUUID(),
+    name: trimmed,
+    rig: { ...session.rig, name: trimmed, createdAt: now, updatedAt: now },
+    updatedAt: now,
+  };
+  return putRecord(record);
+}
+
+export async function renameSavedRig(id: string, name: string): Promise<SavedRigRecord> {
+  const existing = await getSavedRig(id);
+  if (!existing) throw new Error("That saved rig is not on this device.");
+  const trimmed = displayName(name);
+  const now = new Date().toISOString();
+  const record: SavedRigRecord = {
+    ...existing,
+    name: trimmed,
+    rig: { ...existing.rig, name: trimmed, updatedAt: now },
+    updatedAt: now,
+  };
+  return putRecord(record);
+}
+
+export function duplicateName(name: string): string {
+  const base = displayName(name);
+  return base.endsWith(" copy") ? `${base} 2` : `${base} copy`;
+}
+
+export async function duplicateSavedRig(id: string): Promise<SavedRigRecord> {
+  const existing = await getSavedRig(id);
+  if (!existing) throw new Error("That saved rig is not on this device.");
+  const now = new Date().toISOString();
+  const name = duplicateName(existing.name);
+  const record: SavedRigRecord = {
+    id: crypto.randomUUID(),
+    name,
+    rig: {
+      ...existing.rig,
+      name,
+      createdAt: now,
+      updatedAt: now,
+      shot: existing.rig.shot.map((item) => ({ ...item })),
+    },
+    updatedAt: now,
+  };
+  return putRecord(record);
 }
 
 export async function deleteSavedRig(id: string): Promise<void> {

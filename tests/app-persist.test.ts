@@ -1,8 +1,17 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { emptyForm } from "../src/app/lib/form.js";
-import { deleteSavedRig, listSavedRigs, loadSession, saveNamedRig, saveSession } from "../src/app/lib/persist.js";
-import { createSession, startNewRig, suggestFromForm, updateForm } from "../src/app/lib/session.js";
+import {
+  deleteSavedRig,
+  duplicateSavedRig,
+  listSavedRigs,
+  loadSession,
+  renameSavedRig,
+  saveAsNamedRig,
+  saveNamedRig,
+  saveSession,
+} from "../src/app/lib/persist.js";
+import { createSession, markSaved, startNewRig, suggestFromForm, updateForm } from "../src/app/lib/session.js";
 
 describe("local persistence", () => {
   beforeEach(async () => {
@@ -25,5 +34,50 @@ describe("local persistence", () => {
 
     await deleteSavedRig(saved.id);
     expect(await listSavedRigs()).toHaveLength(0);
+  });
+
+  it("renames a saved rig without changing its id or shot snapshot", async () => {
+    const session = suggestFromForm(updateForm(startNewRig(createSession()), emptyForm()));
+    const saved = await saveNamedRig(session, "Deck 0.4 g");
+    const renamed = await renameSavedRig(saved.id, "Canal deck");
+    expect(renamed.id).toBe(saved.id);
+    expect(renamed.name).toBe("Canal deck");
+    expect(renamed.rig.name).toBe("Canal deck");
+    expect(renamed.rig.shot).toEqual(saved.rig.shot);
+    const listed = await listSavedRigs();
+    expect(listed).toHaveLength(1);
+    expect(listed[0]?.name).toBe("Canal deck");
+  });
+
+  it("duplicates a saved rig under a new id and leaves the original", async () => {
+    const session = suggestFromForm(updateForm(startNewRig(createSession()), emptyForm()));
+    const saved = await saveNamedRig(session, "Deck 0.4 g");
+    const copy = await duplicateSavedRig(saved.id);
+    expect(copy.id).not.toBe(saved.id);
+    expect(copy.name).toBe("Deck 0.4 g copy");
+    expect(copy.rig.shot).toEqual(saved.rig.shot);
+    expect(copy.rig.allowanceG).toBe(saved.rig.allowanceG);
+    expect(copy.rig.shotScaleId).toBe(saved.rig.shotScaleId);
+    const listed = await listSavedRigs();
+    expect(listed).toHaveLength(2);
+    expect(listed.some((row) => row.id === saved.id && row.name === "Deck 0.4 g")).toBe(true);
+  });
+
+  it("save-as writes a second rig and leaves the opened save unchanged", async () => {
+    const session = suggestFromForm(updateForm(startNewRig(createSession()), emptyForm()));
+    const first = await saveNamedRig(session, "Original deck");
+    const opened = markSaved(session, first.id, first.name);
+    const edited = {
+      ...opened,
+      rig: opened.rig ? { ...opened.rig, depthMm: opened.rig.depthMm, name: "Edited deck" } : null,
+    };
+    const second = await saveAsNamedRig(edited, "Edited copy");
+    expect(second.id).not.toBe(first.id);
+    expect(second.name).toBe("Edited copy");
+    const listed = await listSavedRigs();
+    expect(listed).toHaveLength(2);
+    const original = listed.find((row) => row.id === first.id);
+    expect(original?.name).toBe("Original deck");
+    expect(original?.rig.name).toBe("Original deck");
   });
 });

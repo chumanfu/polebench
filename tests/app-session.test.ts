@@ -3,7 +3,10 @@ import { emptyForm } from "../src/app/lib/form.js";
 import {
   addShotToRig,
   confirmSuggestAgain,
+  applyRenamedSave,
   createSession,
+  forgetDeletedSave,
+  markSaved,
   nudgeShot,
   removeShotFromRig,
   requestSuggestAgain,
@@ -109,5 +112,21 @@ describe("builder session", () => {
     expect(session.suggestion?.ok).toBe(true);
     const olivette = session.rig?.shot.find((item) => item.group === "olivette");
     expect(olivette?.olivetteMarkingG).toBe(0.8);
+  });
+
+  it("updates the open session name when that saved rig is renamed", () => {
+    let session = suggestFromForm(example2Session());
+    session = markSaved(session, "saved-1", "Deck");
+    const renamed = applyRenamedSave(session, "saved-1", "Canal deck");
+    expect(renamed.rig?.name).toBe("Canal deck");
+    expect(renamed.form.name).toBe("Canal deck");
+    expect(applyRenamedSave(session, "other", "Ignored").rig?.name).toBe("Deck");
+  });
+
+  it("drops the saved id after that library copy is deleted", () => {
+    let session = suggestFromForm(example2Session());
+    session = markSaved(session, "saved-1", "Deck");
+    expect(forgetDeletedSave(session, "saved-1").savedId).toBeNull();
+    expect(forgetDeletedSave(session, "other").savedId).toBe("saved-1");
   });
 });
