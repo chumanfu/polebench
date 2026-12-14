@@ -21,6 +21,7 @@
     type BuilderSession,
   } from "../lib/session";
   import RigDiagram from "./RigDiagram.svelte";
+  import WaterAnimation from "./WaterAnimation.svelte";
 
   let {
     session,
@@ -102,8 +103,14 @@
 
   <section class="card stack">
     <h2>Drawing</h2>
-    <p class="muted">Side-on view. Positions are measured up from the hook. Drag a shot to move it. The water animation comes later.</p>
+    <p class="muted">Side-on view. Positions are measured up from the hook. Drag a shot to move it.</p>
     <RigDiagram {rig} onMove={(shotId, positionMm) => onChange(moveShotOnRig(session, shotId, positionMm))} />
+  </section>
+
+  <section class="card stack">
+    <h2>Presentation</h2>
+    <p class="muted">Still water. The float cocks to the shot on this rig. Bite buttons are examples, and they do not change the rig.</p>
+    <WaterAnimation {rig} />
   </section>
 
   <section class="card stack">
