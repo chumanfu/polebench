@@ -10,7 +10,7 @@
   import PoleFloat from "./rig/PoleFloat.svelte";
   import RigHook from "./rig/RigHook.svelte";
   import SplitShot from "./rig/SplitShot.svelte";
-  import { shotRadius } from "../graphics/rig-geometry";
+  import { olivetteRadiiPx, shotRadiusPx } from "../graphics/rig-geometry";
 
   let { rig }: { rig: Rig } = $props();
 
@@ -162,6 +162,23 @@
 </script>
 
 <section class="presentation" aria-label="Still-water presentation">
+  <p class="caption" aria-live="polite">{caption}</p>
+  <p class="muted">Depth {formatLength(rig.depthMm, rig.displayUnit)}. Hooklength {formatLength(rig.hooklength.lengthMm, rig.displayUnit)}. The settled height follows the shot already on the rig.</p>
+  {#if reducedMotion}
+    <p class="muted">Reduced motion is on. The end pose is shown without the travel.</p>
+  {/if}
+
+  <div class="row controls">
+    <button type="button" onclick={togglePlay} disabled={reducedMotion}>{playing && !reducedMotion ? "Pause" : "Play"}</button>
+    <button type="button" onclick={replay}>Replay cocking</button>
+  </div>
+  <div class="row controls">
+    <button type="button" onclick={() => triggerBite("lift")}>Bite: lift</button>
+    <button type="button" onclick={() => triggerBite("dip")}>Bite: dip</button>
+    <button type="button" onclick={() => triggerBite("slide")}>Bite: slide</button>
+    <button type="button" onclick={() => triggerBite("under")}>Bite: pulled under</button>
+  </div>
+
   <svg
     class="diagram animation"
     viewBox="0 0 {scene.width} {scene.height}"
@@ -211,7 +228,6 @@
       {/each}
       <text x="28" y={scene.waterY - 8} font-size="11" fill="#1a4250">0</text>
       <text x="28" y={scene.hookY - 4} font-size="11" fill="#f4fbfc">{formatLength(rig.depthMm, rig.displayUnit)}</text>
-      <text x={scene.width - 52} y={scene.waterY - 8} font-size="11" fill="#1a4250">{band}</text>
     </g>
 
     <g transform={floatTransform(pose)}>
@@ -230,9 +246,10 @@
       {#each pose.shots as shotPose (shotPose.id)}
         {@const shot = shotById(shotPose.id)}
         {#if shot?.group === "olivette"}
-          <OlivetteMark x={shotPose.x} y={shotPose.y} shotId={shot.id} label={shot.id} />
+          {@const radii = olivetteRadiiPx(shot.olivetteMarkingG ?? shot.weightG, scene.pxPerMm)}
+          <OlivetteMark x={shotPose.x} y={shotPose.y} rx={radii.rx} ry={radii.ry} shotId={shot.id} label={shot.id} />
         {:else if shot}
-          <SplitShot x={shotPose.x} y={shotPose.y} r={shotRadius(shot.weightG, false)} shotId={shot.id} label={shot.id} />
+          <SplitShot x={shotPose.x} y={shotPose.y} r={shotRadiusPx(shot, scene.pxPerMm)} shotId={shot.id} label={shot.id} />
         {/if}
       {/each}
     </g>
@@ -295,23 +312,6 @@
       </g>
     {/if}
   </svg>
-
-  <p class="caption" aria-live="polite">{caption}</p>
-  <p class="muted">Depth {formatLength(rig.depthMm, rig.displayUnit)}. Hooklength {formatLength(rig.hooklength.lengthMm, rig.displayUnit)}. The settled height follows the shot already on the rig.</p>
-  {#if reducedMotion}
-    <p class="muted">Reduced motion is on. The end pose is shown without the travel.</p>
-  {/if}
-
-  <div class="row controls">
-    <button type="button" onclick={togglePlay} disabled={reducedMotion}>{playing && !reducedMotion ? "Pause" : "Play"}</button>
-    <button type="button" onclick={replay}>Replay cocking</button>
-  </div>
-  <div class="row controls">
-    <button type="button" onclick={() => triggerBite("lift")}>Bite: lift</button>
-    <button type="button" onclick={() => triggerBite("dip")}>Bite: dip</button>
-    <button type="button" onclick={() => triggerBite("slide")}>Bite: slide</button>
-    <button type="button" onclick={() => triggerBite("under")}>Bite: pulled under</button>
-  </div>
 </section>
 
 <style>

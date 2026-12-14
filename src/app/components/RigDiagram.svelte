@@ -1,7 +1,14 @@
 <script lang="ts">
   import { checkBuoyancy, type Rig } from "../../engine/index";
   import { formatLength, shotLabel } from "../lib/format";
-  import { buildScene, shotRadius, yForDepth } from "../graphics/rig-geometry";
+  import {
+    buildScene,
+    lineStrokePx,
+    olivetteRadiiPx,
+    positionFromY,
+    positionY,
+    shotRadiusPx,
+  } from "../graphics/rig-geometry";
   import OlivetteMark from "./rig/OlivetteMark.svelte";
   import PoleFloat from "./rig/PoleFloat.svelte";
   import { hookShape } from "../graphics/hook-profile";
@@ -20,13 +27,7 @@
   const scene = $derived(buildScene(rig, 360));
   const hookProfile = $derived(hookShape(rig.hook));
   const buoyancy = $derived(checkBuoyancy(rig.shot, rig.float.capacityG, rig.allowanceG));
-
-  function positionFromY(y: number): number {
-    const span = scene.hookY - scene.waterY;
-    const t = (y - scene.waterY) / Math.max(span, 1);
-    const fromHook = (1 - Math.min(1, Math.max(0, t))) * rig.depthMm;
-    return Math.min(rig.depthMm, Math.max(1, fromHook));
-  }
+  const stemTipY = $derived(scene.floatTop + scene.float.totalLength);
 
   function onPointer(event: PointerEvent, shotId: string) {
     if (!onMove) return;
@@ -35,12 +36,17 @@
     const rect = svg?.getBoundingClientRect();
     if (!rect || !svg) return;
     const y = ((event.clientY - rect.top) / rect.height) * scene.height;
-    onMove(shotId, positionFromY(y));
+    onMove(shotId, positionFromY(scene, rig.depthMm, y));
   }
 
   function leader(anchorY: number, labelY: number, fromX: number, toX: number): string {
     const mid = fromX + 16;
     return `M ${fromX} ${anchorY} L ${mid} ${anchorY} L ${mid} ${labelY} L ${toX} ${labelY}`;
+  }
+
+  function breakMark(y: number): string {
+    const x = scene.lineX;
+    return `M ${x - 9} ${y - 4} L ${x + 9} ${y + 3} M ${x - 9} ${y + 2} L ${x + 9} ${y + 9}`;
   }
 </script>
 
@@ -50,6 +56,8 @@
   role="img"
   aria-label="Side-on rig drawing, {rig.float.capacityG} g float, depth {formatLength(rig.depthMm, rig.displayUnit)}"
   data-presentation={buoyancy.state}
+  data-scale={scene.pxPerMm.toFixed(4)}
+  data-break={scene.lineBreak ? "yes" : "no"}
 >
   <defs>
     <linearGradient id="sky-{uid}" x1="0" y1="0" x2="0" y2="1">
@@ -120,23 +128,47 @@
   </g>
 
   <g id="rig-line-{uid}">
-    <line
-      x1={scene.lineX}
-      y1={scene.floatTop + scene.float.bristleLength + scene.float.bodyLength + scene.float.stemLength}
-      x2={scene.lineX}
-      y2={scene.joinY}
-      stroke="#102027"
-      stroke-width="1.7"
-    />
+    {#if scene.lineBreak}
+      <line
+        x1={scene.lineX}
+        y1={stemTipY}
+        x2={scene.lineX}
+        y2={scene.lineBreak.yTop}
+        stroke="#102027"
+        stroke-width={lineStrokePx(rig.mainline.diameterMm, scene.pxPerMm)}
+      />
+      <path d={breakMark(scene.lineBreak.yTop)} fill="none" stroke="#f7f4ec" stroke-width="1.6" stroke-linecap="round" />
+      <path d={breakMark(scene.lineBreak.yBottom - 6)} fill="none" stroke="#f7f4ec" stroke-width="1.6" stroke-linecap="round" />
+      <text x={scene.lineX + 18} y={(scene.lineBreak.yTop + scene.lineBreak.yBottom) / 2 + 4} font-size="12" fill="#f4fbfc">
+        {formatLength(scene.lineBreak.omittedMm, rig.displayUnit)} not drawn
+      </text>
+      <line
+        x1={scene.lineX}
+        y1={scene.lineBreak.yBottom}
+        x2={scene.lineX}
+        y2={scene.joinY}
+        stroke="#102027"
+        stroke-width={lineStrokePx(rig.mainline.diameterMm, scene.pxPerMm)}
+      />
+    {:else}
+      <line
+        x1={scene.lineX}
+        y1={stemTipY}
+        x2={scene.lineX}
+        y2={scene.joinY}
+        stroke="#102027"
+        stroke-width={lineStrokePx(rig.mainline.diameterMm, scene.pxPerMm)}
+      />
+    {/if}
     <ellipse cx={scene.lineX} cy={scene.joinY - 3} rx="3.2" ry="4.2" fill="none" stroke="#1c2a30" stroke-width="1.1" />
     <ellipse cx={scene.lineX} cy={scene.joinY + 3} rx="3.2" ry="4.2" fill="none" stroke="#245246" stroke-width="1.1" />
     <line
       x1={scene.lineX}
       y1={scene.joinY + 6}
       x2={scene.lineX}
-      y2={scene.hookY - 16}
+      y2={scene.hookY - 8}
       stroke="#245246"
-      stroke-width="1.05"
+      stroke-width={lineStrokePx(rig.hooklength.line.diameterMm, scene.pxPerMm)}
     />
     <rect x="28" y={scene.joinY - 22} width="118" height="16" rx="4" fill="#f7f4ec" opacity="0.92" />
     <text x="34" y={scene.joinY - 10} font-size="11" fill="#1a2428">
@@ -146,11 +178,14 @@
 
   <g id="rig-shot-{uid}">
     {#each rig.shot as shot (shot.id)}
-      {@const y = yForDepth(shot.positionMm, rig.depthMm, scene.waterY, scene.hookY)}
+      {@const y = positionY(scene, rig.depthMm, shot.positionMm)}
       {#if shot.group === "olivette"}
+        {@const radii = olivetteRadiiPx(shot.olivetteMarkingG ?? shot.weightG, scene.pxPerMm)}
         <OlivetteMark
           x={scene.lineX}
           {y}
+          rx={radii.rx}
+          ry={radii.ry}
           shotId={shot.id}
           label={shotLabel(shot.size, shot.olivetteMarkingG)}
           draggable={Boolean(onMove)}
@@ -160,7 +195,7 @@
         <SplitShot
           x={scene.lineX}
           {y}
-          r={shotRadius(shot.weightG, false)}
+          r={shotRadiusPx(shot, scene.pxPerMm)}
           shotId={shot.id}
           label={shotLabel(shot.size, shot.olivetteMarkingG)}
           draggable={Boolean(onMove)}
@@ -177,9 +212,10 @@
       size={rig.hook.size}
       barbed={rig.hook.barb === "barbed"}
       profile={hookProfile}
+      drawScale={scene.hookScale}
       {uid}
     />
-    <text x={scene.lineX + 34} y={scene.hookY + 18} font-size="12" fill="#f7f1e4">Hook {rig.hook.size}</text>
+    <text x={scene.lineX + 28} y={scene.hookY + 16} font-size="12" fill="#f7f1e4">Hook {rig.hook.size}</text>
   </g>
 
   <g id="rig-labels-{uid}">

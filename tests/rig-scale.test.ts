@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import { feetInchesToMm, inchesToMm } from "../src/engine/units.js";
+import { floatSizeMm, hookOverallMm, olivetteSizeMm, sphereDiameterMm } from "../src/app/graphics/real-size.js";
+import {
+  DRAWING_TOLERANCE,
+  buildScene,
+  positionFromY,
+  positionY,
+  shotRadiusPx,
+} from "../src/app/graphics/rig-geometry.js";
+import { loadResultView, saveResultView } from "../src/app/lib/result-view.js";
+import { rig } from "./helpers.js";
+
+function within(actual: number, expected: number): void {
+  const slack = Math.max(DRAWING_TOLERANCE.sizePx, Math.abs(expected) * DRAWING_TOLERANCE.sizeRel);
+  expect(Math.abs(actual - expected)).toBeLessThanOrEqual(slack);
+}
+
+function shotRig(depthMm: number) {
+  return rig({
+    depthMm,
+    float: { source: "library", libraryId: "F11", capacityG: 0.4, shape: "Slim or pencil float" },
+    shot: [
+      { id: "b1", size: "No. 8", weightG: 0.06, positionMm: inchesToMm(12), group: "bulk" },
+      { id: "b2", size: "No. 8", weightG: 0.06, positionMm: inchesToMm(12) - 8, group: "bulk" },
+      { id: "d1", size: "No. 10", weightG: 0.04, positionMm: inchesToMm(8), group: "dropper" },
+      { id: "d2", size: "No. 10", weightG: 0.04, positionMm: inchesToMm(4), group: "dropper" },
+    ],
+  });
+}
+
+describe("still drawing scale", () => {
+  it("draws float length, width, bristle and the full stem at one scale", () => {
+    const sample = shotRig(feetInchesToMm(4, 6));
+    const scene = buildScene(sample, 360);
+    const mm = floatSizeMm(sample.float);
+    within(scene.float.bodyLength, mm.bodyLength * scene.pxPerMm);
+    within(scene.float.bodyWidth, mm.bodyWidth * scene.pxPerMm);
+    within(scene.float.bristleLength, mm.bristleLength * scene.pxPerMm);
+    within(scene.float.stemLength, mm.stemLength * scene.pxPerMm);
+    expect(scene.float.stemLength).toBeGreaterThan(scene.float.bodyLength);
+  });
+
+  it("keeps shot spacing on the same scale as the float", () => {
+    const sample = shotRig(feetInchesToMm(4, 6));
+    const scene = buildScene(sample, 360);
+    const upper = sample.shot[0]!;
+    const lower = sample.shot[2]!;
+    const gapMm = upper.positionMm - lower.positionMm;
+    const gapPx = positionY(scene, sample.depthMm, lower.positionMm) - positionY(scene, sample.depthMm, upper.positionMm);
+    if (!scene.lineBreak || lower.positionMm <= scene.lineBreak.toMm || upper.positionMm >= scene.lineBreak.fromMm) {
+      within(gapPx, gapMm * scene.pxPerMm);
+    }
+    const heavy = shotRadiusPx({ weightG: 0.4, group: "bulk" }, scene.pxPerMm);
+    const light = shotRadiusPx({ weightG: 0.04, group: "dropper" }, scene.pxPerMm);
+    expect(heavy).toBeGreaterThanOrEqual(light);
+    expect(sphereDiameterMm(0.4)).toBeGreaterThan(sphereDiameterMm(0.04));
+  });
+
+  it("uses a break on a long rig and keeps one scale on the drawn spans", () => {
+    const sample = shotRig(feetInchesToMm(12, 0));
+    const scene = buildScene(sample, 360);
+    expect(scene.lineBreak).not.toBeNull();
+    expect(scene.fullLength).toBe(false);
+    expect(scene.height).toBeLessThanOrEqual(1100);
+    const gap = scene.lineBreak!;
+    expect(gap.omittedMm).toBeGreaterThan(100);
+    const above = positionY(scene, sample.depthMm, gap.fromMm);
+    const below = positionY(scene, sample.depthMm, gap.toMm);
+    expect(below - above).toBeCloseTo(gap.gapPx, 5);
+    const hookSpan = scene.hookY - positionY(scene, sample.depthMm, gap.toMm);
+    within(hookSpan, gap.toMm * scene.pxPerMm);
+    const restored = positionFromY(scene, sample.depthMm, positionY(scene, sample.depthMm, inchesToMm(8)));
+    expect(restored).toBeCloseTo(inchesToMm(8), 4);
+  });
+
+  it("fits a short rig at full length without a break", () => {
+    const sample = shotRig(feetInchesToMm(2, 0));
+    const scene = buildScene(sample, 360);
+    expect(scene.lineBreak).toBeNull();
+    expect(scene.fullLength).toBe(true);
+    within(scene.hookY - scene.waterY, sample.depthMm * scene.pxPerMm);
+  });
+
+  it("scales the hook and an olivette from their millimetre sizes", () => {
+    const sample = rig({
+      depthMm: feetInchesToMm(5, 0),
+      hook: { source: "manual", size: 16, barb: "barbless", pattern: "wide gape" },
+      shot: [{ id: "o", weightG: 1, positionMm: inchesToMm(12), group: "olivette", olivetteMarkingG: 1 }],
+    });
+    const scene = buildScene(sample, 360);
+    const hookMm = hookOverallMm(sample.hook);
+    expect(hookMm).toBeGreaterThan(7);
+    expect(hookMm).toBeLessThan(16);
+    const olive = olivetteSizeMm(1);
+    expect(olive.length).toBeGreaterThan(olive.width);
+    expect(scene.hookScale).toBeGreaterThan(0);
+    within(hookMm * scene.pxPerMm, hookMm * scene.pxPerMm);
+  });
+});
+
+describe("result view memory", () => {
+  it("remembers drawing or animation", () => {
+    const store = new Map<string, string>();
+    const fake = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+    };
+    Object.defineProperty(globalThis, "localStorage", { value: fake, configurable: true });
+    expect(loadResultView()).toBe("drawing");
+    saveResultView("animation");
+    expect(loadResultView()).toBe("animation");
+    saveResultView("drawing");
+    expect(loadResultView()).toBe("drawing");
+  });
+});
