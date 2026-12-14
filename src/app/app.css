@@ -93,6 +93,22 @@ textarea {
   padding: 1rem 1rem 3rem;
 }
 
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  background: var(--ok-bg);
+}
+
+.update-banner p {
+  margin: 0;
+}
+
 header.app-header {
   display: flex;
   justify-content: space-between;
