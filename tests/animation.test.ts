@@ -9,7 +9,24 @@ import {
   tipFullyUnder,
   visibleTipFraction,
 } from "../src/app/animation/motion.js";
-import { cockMsFor, poseAt, sceneFor } from "../src/app/animation/pose.js";
+import {
+  bulkReach,
+  cockDelayScale,
+  cockPoseAt,
+  cockSpringOffset,
+  cockTiming,
+  dipPx,
+  leadShot,
+  lineTaut,
+  pendulumPoint,
+  reboundMs,
+  slackTiltDeg,
+  COCK_DAMPING,
+  COCK_STIFFNESS,
+  SLACK_TILT_MAX,
+  SLACK_TILT_MIN,
+} from "../src/app/animation/cock.js";
+import { cockMsFor, cockTimingFor, poseAt, sceneFor } from "../src/app/animation/pose.js";
 import { maxChordDeviation, pathBetween, samplePath, sagBetween } from "../src/app/animation/curve.js";
 import { hookProgress, planFall, settleShare, shotProgress, motionFor, sinkSpeed } from "../src/app/animation/fall.js";
 import { fallContext } from "../src/app/animation/pose.js";
@@ -545,6 +562,175 @@ describe("weight and curve", () => {
     const belly = sagBetween(a, b, 8, 5);
     expect(belly.length).toBe(4);
     expect(maxChordDeviation(belly, a, b)).toBeGreaterThan(6);
+  });
+});
+
+describe("cocking tension", () => {
+  const depth = 1371.6;
+  const bulkLow = [
+    { id: "b1", size: "No. 6" as const, weightG: 0.1, positionMm: 310, group: "bulk" as const },
+    { id: "b2", size: "No. 6" as const, weightG: 0.1, positionMm: 302, group: "bulk" as const },
+    { id: "d1", size: "No. 10" as const, weightG: 0.04, positionMm: 180, group: "dropper" as const },
+  ];
+  const bulkHigh = bulkLow.map((shot) => ({ ...shot, positionMm: shot.positionMm + 280 }));
+
+  it("treats a bulk close to the float as a short reach, and a low bulk as a long reach", () => {
+    expect(bulkReach(depth, 620)).toBeLessThan(bulkReach(depth, 300));
+    expect(bulkReach(depth, depth)).toBe(0);
+    expect(bulkReach(depth, 0)).toBe(1);
+    expect(cockDelayScale(0.2)).toBeLessThan(cockDelayScale(0.8));
+  });
+
+  it("cocks a high bulk sooner and with a smaller dip than the same bulk pushed low", () => {
+    const high = rig({ depthMm: depth, shot: bulkHigh });
+    const low = rig({ depthMm: depth, shot: bulkLow });
+    const highTiming = cockTimingFor(high, sceneFor(high).pxPerMm);
+    const lowTiming = cockTimingFor(low, sceneFor(low).pxPerMm);
+    expect(highTiming.tautMs).toBeLessThan(lowTiming.tautMs);
+    expect(highTiming.dipPx).toBeLessThan(lowTiming.dipPx);
+    expect(cockMsFor(high)).toBeLessThan(cockMsFor(low));
+  });
+
+  it("keeps the float tilted while the line is slack, and upright only after the line pulls taut", () => {
+    const sample = rig({ depthMm: depth, shot: bulkLow });
+    const timing = cockTimingFor(sample, sceneFor(sample).pxPerMm);
+    const slack = cockPoseAt(timing.tautMs - 80, false, timing, 0.6);
+    expect(slack.phase).toBe("cocking");
+    expect(slack.taut).toBe(false);
+    expect(Math.abs(slack.rotationDeg)).toBeGreaterThanOrEqual(SLACK_TILT_MIN);
+    expect(Math.abs(slack.rotationDeg)).toBeLessThanOrEqual(SLACK_TILT_MAX + 8);
+    expect(lineTaut(0.6)).toBe(false);
+    expect(Math.abs(slackTiltDeg(0))).toBe(SLACK_TILT_MAX);
+    expect(Math.abs(slackTiltDeg(1))).toBe(SLACK_TILT_MIN);
+
+    const justTaut = cockPoseAt(timing.tautMs, false, timing, 0.99);
+    expect(justTaut.taut).toBe(true);
+    expect(justTaut.phase).toBe("settling");
+    expect(timing.dipPx).toBeGreaterThan(3);
+    const dipped = poseAt({
+      rig: sample,
+      scene: sceneFor(sample),
+      elapsedMs: timing.tautMs + 180,
+      reducedMotion: false,
+      playing: false,
+      waterPhase: 0,
+    });
+    const settled = settledPose(sample);
+    expect(dipped.floatTop).toBeGreaterThan(settled.pose.floatTop + 3);
+    const upright = cockPoseAt(timing.tautMs + 200, false, timing, 1);
+    expect(upright.rotationDeg).toBe(0);
+  });
+
+  it("rebounds the dip with the cocking spring and finishes at the settled height", () => {
+    const dip = dipPx(0.22, 0.7);
+    expect(dip).toBeGreaterThanOrEqual(4);
+    expect(dip).toBeLessThanOrEqual(8 * 1.35);
+    expect(dipPx(0.22, 0.85)).toBeGreaterThan(dipPx(0.22, 0.2));
+    expect(COCK_STIFFNESS).toBe(220);
+    expect(COCK_DAMPING).toBe(14);
+    const samples: number[] = [];
+    const window = reboundMs(dip);
+    for (let ms = 0; ms <= window; ms += 16) samples.push(cockSpringOffset(ms, dip));
+    expect(samples[0]).toBeGreaterThan(3);
+    expect(Math.min(...samples)).toBeLessThan(samples[0]!);
+    expect(cockSpringOffset(window, dip)).toBe(0);
+    expect(cockSpringOffset(window + 400, dip)).toBe(0);
+  });
+
+  it("swings the lead shot on an arc from the surface, then ends on the settled point", () => {
+    const laid = { x: 180, y: 90 };
+    const settled = { x: 120, y: 250 };
+    const start = pendulumPoint(laid, settled, 0);
+    const mid = pendulumPoint(laid, settled, 0.45);
+    const end = pendulumPoint(laid, settled, 1);
+    expect(start.x).toBeCloseTo(laid.x, 5);
+    expect(start.y).toBeCloseTo(laid.y, 5);
+    expect(end.x).toBeCloseTo(settled.x, 5);
+    expect(end.y).toBeCloseTo(settled.y, 5);
+    // Halfway through the swing the shot is still well out from the settled line.
+    expect(mid.x).toBeGreaterThan(settled.x + 18);
+    expect(mid.y).toBeGreaterThan(laid.y + 8);
+    expect(mid.y).toBeLessThan(settled.y - 8);
+  });
+
+  it("starts the fall with shot on the surface, and skips the dip when motion is reduced", () => {
+    const sample = rig({ depthMm: depth, shot: bulkLow });
+    const scene = sceneFor(sample);
+    const laid = poseAt({
+      rig: sample,
+      scene,
+      elapsedMs: 80,
+      reducedMotion: false,
+      playing: true,
+      waterPhase: 0,
+    });
+    for (const shot of laid.shots) {
+      expect(shot.y).toBeGreaterThanOrEqual(scene.waterY);
+      expect(shot.y).toBeLessThan(scene.waterY + 8);
+    }
+    expect(laid.rotationDeg).toBeLessThan(-60);
+
+    const reduced = poseAt({
+      rig: sample,
+      scene,
+      elapsedMs: 0,
+      reducedMotion: true,
+      playing: false,
+      waterPhase: 0,
+    });
+    expect(reduced.phase).toBe("settled");
+    expect(reduced.rotationDeg).toBe(0);
+    const buoyancy = checkBuoyancy(sample.shot, sample.float.capacityG, sample.allowanceG);
+    const waterline = presentationWaterline(buoyancy.state, buoyancy, scene.float.bristleLength, scene.float.bodyLength);
+    expect(reduced.floatTop).toBeCloseTo(scene.waterY - waterline, 5);
+  });
+
+  it("ends a dipped cock on the engine waterline, including a sitting-low rig", () => {
+    const lowShot = [{ id: "s", size: "SSG" as const, weightG: 1.6, positionMm: 200, group: "bulk" as const }];
+    const sample = rig({ shot: lowShot });
+    const buoyancy = checkBuoyancy(sample.shot, sample.float.capacityG, sample.allowanceG);
+    expect(buoyancy.state).toBe("sitting-low");
+    const { scene, pose } = settledPose(sample);
+    const waterline = presentationWaterline("sitting-low", buoyancy, scene.float.bristleLength, scene.float.bodyLength);
+    expect(waterline).toBeLessThan(0);
+    expect(pose.phase).toBe("settled");
+    expect(pose.rotationDeg).toBe(0);
+    // The animation scene already places a sitting-low float on its drawn waterline.
+    expect(pose.floatTop).toBeCloseTo(scene.floatTop, 5);
+    expect(pose.floatTop).toBeGreaterThanOrEqual(scene.waterY - 0.4);
+  });
+
+  it("still leads with the olivette, the bulk, or the lowest strung shot", () => {
+    expect(leadShot([{ id: "o", weightG: 0.3, positionMm: 200, group: "olivette", olivetteMarkingG: 0.3 }], "olivette")?.id).toBe("o");
+    expect(
+      leadShot(
+        [
+          { id: "b1", size: "No. 6", weightG: 0.1, positionMm: 280, group: "bulk" },
+          { id: "d1", size: "No. 10", weightG: 0.04, positionMm: 120, group: "dropper" },
+        ],
+        "bulk-plus-droppers",
+      )?.id,
+    ).toBe("b1");
+    expect(
+      leadShot(
+        [
+          { id: "s1", size: "No. 8", weightG: 0.06, positionMm: 220, group: "strung" },
+          { id: "s2", size: "No. 8", weightG: 0.06, positionMm: 140, group: "strung" },
+        ],
+        "strung",
+      )?.id,
+    ).toBe("s2");
+    const plan = planFall(bulkLow, depth, "bulk-plus-droppers");
+    const timing = cockTiming({
+      depthMm: depth,
+      shot: bulkLow,
+      pattern: "bulk-plus-droppers",
+      plan,
+      cockMs: 2200,
+      pxPerMm: 0.22,
+    });
+    expect(timing.tautMs).toBeGreaterThan(700);
+    expect(timing.reboundMs).toBeGreaterThan(200);
   });
 });
 
