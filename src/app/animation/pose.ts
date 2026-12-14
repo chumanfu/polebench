@@ -1,7 +1,19 @@
 import type { Rig, ShotItem } from "../../engine/index.js";
-import { buildScene, yForDepth, type RigScene } from "../graphics/rig-geometry.js";
-import { bandForDepth, biteAt, introAt, shotFall, type BiteKind, type IntroPose, type MotionPhase } from "./motion.js";
-import { idleBob } from "./water.js";
+import { buildScene, yForDepth, type FloatMetrics, type RigScene } from "../graphics/rig-geometry.js";
+import { curveOffset, hookProgress, motionFor, planFall, shotProgress, type FallPlan } from "./fall.js";
+import {
+  bandForDepth,
+  biteAt,
+  cockDurationMs,
+  introAt,
+  type BiteKind,
+  type IntroPose,
+  type MotionPhase,
+} from "./motion.js";
+import { idleBob, surfaceOffset } from "./water.js";
+
+/** The animation float is smaller than the still drawing, with the same proportions. */
+export const ANIMATION_FLOAT_SCALE = 0.52;
 
 export interface Point {
   x: number;
@@ -19,14 +31,18 @@ export interface AnimationPose {
   rotationDeg: number;
   pivotX: number;
   pivotY: number;
+  stemTop: Point;
   stemTip: Point;
   shots: ShotPose[];
   join: Point;
   hook: Point;
   linePath: string;
+  /** Strung falls are drawn as a curve through the same points. */
+  lineCurve: boolean;
   labelsVisible: boolean;
   tipUnder: boolean;
   captionPhase: MotionPhase;
+  cockMs: number;
 }
 
 export interface PoseInput {
@@ -56,46 +72,124 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
-function easeSwing(t: number): number {
-  const x = Math.min(1, Math.max(0, t));
-  return x * x * (3 - 2 * x);
-}
-
 function orderedShot(shot: readonly ShotItem[]): ShotItem[] {
   return [...shot].sort((a, b) => b.positionMm - a.positionMm || a.id.localeCompare(b.id));
 }
 
+function scaleFloat(metrics: FloatMetrics, scale: number): FloatMetrics {
+  const bodyLength = metrics.bodyLength * scale;
+  const bodyWidth = metrics.bodyWidth * scale;
+  const bristleLength = metrics.bristleLength * scale;
+  const stemLength = metrics.stemLength * scale;
+  return {
+    ...metrics,
+    bodyLength,
+    bodyWidth,
+    bristleLength,
+    bristleWidth: Math.max(1.5, metrics.bristleWidth * scale),
+    stemLength,
+    stemWidth: Math.max(1.3, metrics.stemWidth * scale),
+    waterlineFromTip: metrics.waterlineFromTip * scale,
+    totalLength: bristleLength + bodyLength + stemLength,
+  };
+}
+
 export function sceneFor(rig: Rig): RigScene {
-  return buildScene(rig, 360);
+  const base = buildScene(rig, 360);
+  const float = scaleFloat(base.float, ANIMATION_FLOAT_SCALE);
+  return {
+    ...base,
+    // Leave more of the card for the trailing line.
+    lineX: base.width * 0.34,
+    float,
+    floatTop: base.waterY - float.waterlineFromTip,
+  };
+}
+
+export function cockMsFor(rig: Rig): number {
+  const plan = planFall(rig.shot, rig.depthMm, rig.pattern);
+  return cockDurationMs(bandForDepth(rig.depthMm)) * plan.durationScale;
+}
+
+function surfaceY(x: number, waterY: number, phase: number, amplitude: number): number {
+  return waterY + surfaceOffset(x, phase, amplitude);
+}
+
+function crossSurface(from: Point, to: Point, waterY: number, phase: number, amplitude: number): Point | null {
+  const a = from.y - surfaceY(from.x, waterY, phase, amplitude);
+  const b = to.y - surfaceY(to.x, waterY, phase, amplitude);
+  if (a === 0 || b === 0 || a * b > 0) return null;
+  const t = a / (a - b);
+  const x = lerp(from.x, to.x, t);
+  return { x, y: surfaceY(x, waterY, phase, amplitude) };
+}
+
+function linePoints(points: Point[], waterY: number, phase: number, amplitude: number): Point[] {
+  const drawn: Point[] = [];
+  for (const point of points) {
+    const prev = drawn[drawn.length - 1];
+    if (prev) {
+      const cross = crossSurface(prev, point, waterY, phase, amplitude);
+      if (cross) drawn.push(cross);
+    }
+    drawn.push(point);
+  }
+  return drawn;
+}
+
+function lineThrough(points: Point[], waterY: number, curve: boolean, phase: number, amplitude: number): string {
+  const drawn = linePoints(points, waterY, phase, amplitude);
+  if (!curve || drawn.length < 3) {
+    return drawn.map((point, index) => `${index === 0 ? "M" : "L"} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`).join(" ");
+  }
+  let path = `M ${drawn[0]!.x.toFixed(2)} ${drawn[0]!.y.toFixed(2)}`;
+  for (let i = 1; i < drawn.length - 1; i += 1) {
+    const current = drawn[i]!;
+    const next = drawn[i + 1]!;
+    const mid = { x: (current.x + next.x) / 2, y: (current.y + next.y) / 2 };
+    path += ` Q ${current.x.toFixed(2)} ${current.y.toFixed(2)} ${mid.x.toFixed(2)} ${mid.y.toFixed(2)}`;
+  }
+  const last = drawn[drawn.length - 1]!;
+  path += ` L ${last.x.toFixed(2)} ${last.y.toFixed(2)}`;
+  return path;
 }
 
 /**
  * Side-on pose for one moment.
- * Shot stay on the line: each shot sits on the polyline from the stem to the hook.
+ * The line leaves the stem tip and runs through every shot to the hook.
+ * The surface is a cut across that continuous line.
  */
 export function poseAt(input: PoseInput): AnimationPose {
   const { rig, scene, reducedMotion } = input;
-  const bandIntro = introAt(input.elapsedMs, bandForDepth(rig.depthMm), reducedMotion);
+  const plan: FallPlan = planFall(rig.shot, rig.depthMm, rig.pattern);
+  const cockMs = cockDurationMs(bandForDepth(rig.depthMm)) * plan.durationScale;
+  const bandIntro = introAt(input.elapsedMs, bandForDepth(rig.depthMm), reducedMotion, cockMs);
   const intro: IntroPose = input.heldUnder && !input.bite
     ? { phase: "held", fall: 1, rotationDeg: 0, heightBlend: 1, settle: 0 }
     : bandIntro;
 
   const settledTop = scene.floatTop;
   const bodyCentreOffset = scene.float.bristleLength + scene.float.bodyLength * 0.45;
-  const laidTop = scene.waterY - bodyCentreOffset;
+  // Lay the float so the stem tip rests on the surface. The trailing line then
+  // leaves that tip along the water, instead of starting from a submerged tip.
+  const laidTipDrop = scene.float.totalLength - bodyCentreOffset;
+  const laidRadians = (-76 * Math.PI) / 180;
+  const laidTop = scene.waterY - bodyCentreOffset - laidTipDrop * Math.cos(laidRadians);
   const settleTravel = scene.float.bristleLength * 0.08;
   let floatTop = lerp(laidTop, settledTop, intro.heightBlend) + intro.settle * settleTravel;
-  let floatX = scene.lineX;
+  // Start the laid float left of the settled line so the stem and the trailing string both fit.
+  const laidX = scene.lineX - scene.float.stemLength * 0.42;
+  let floatX = lerp(laidX, scene.lineX, intro.heightBlend);
   let phase = intro.phase;
   let bob = 0;
 
   if (intro.phase === "settled" && input.playing && !reducedMotion && !input.heldUnder && !input.bite) {
-    bob = idleBob(input.waterPhase, 1.7);
+    bob = idleBob(input.waterPhase, 1.4);
     floatTop += bob;
   }
 
   if (input.heldUnder && !input.bite) {
-    floatTop = scene.waterY + 8;
+    floatTop = scene.waterY + 6;
     phase = "held";
   }
 
@@ -107,95 +201,136 @@ export function poseAt(input: PoseInput): AnimationPose {
   }
 
   const rotationDeg = input.bite || input.heldUnder ? 0 : intro.rotationDeg;
-  let pivot = { x: floatX, y: floatTop + bodyCentreOffset };
-  const uprightStem = {
-    x: floatX,
-    y: floatTop + scene.float.totalLength,
-  };
-  const stemTip = rotate(uprightStem, pivot, rotationDeg);
+  const pivot = { x: floatX, y: floatTop + bodyCentreOffset };
   const stemTop = rotate(
     { x: floatX, y: floatTop + scene.float.bristleLength + scene.float.bodyLength },
     pivot,
     rotationDeg,
   );
+  const stemTip = rotate(
+    { x: floatX, y: floatTop + scene.float.totalLength },
+    pivot,
+    rotationDeg,
+  );
 
   const shots = orderedShot(rig.shot);
+  const done = Boolean(input.bite || input.heldUnder || reducedMotion);
+  const trailRoom = Math.max(40, scene.width - 16 - (stemTip.x + 12));
+  const laidScale = Math.min(0.22, trailRoom / Math.max(rig.depthMm, 1));
+
+  const leadProgress = done
+    ? 1
+    : shots.reduce((best, shot) => {
+        if (shot.group !== "bulk" && shot.group !== "olivette") return best;
+        return Math.max(best, shotProgress(intro.fall, motionFor(plan, shot.id)));
+      }, 0);
+
   const shotPoses: ShotPose[] = shots.map((shot, index) => {
     const settled = {
-      x: scene.lineX,
-      y: yForDepth(shot.positionMm, rig.depthMm, scene.waterY, scene.hookY),
+      x: scene.lineX + (floatX - scene.lineX),
+      y: yForDepth(shot.positionMm, rig.depthMm, scene.waterY, scene.hookY) + bob,
     };
+    // Trail follows the real distance from the float, so spacing stays visible on the surface.
+    const fromFloat = Math.max(0, rig.depthMm - shot.positionMm);
     const laid = {
-      // A short bunch under the stem stays on a phone-width card.
-      // The string then falls to the settled depths.
-      x: stemTip.x + 8,
-      y: scene.waterY + 12 + index * 11,
+      x: stemTip.x + 10 + fromFloat * laidScale,
+      y: scene.waterY + 2,
     };
-    const done = input.bite || input.heldUnder || reducedMotion;
-    // One shared swing keeps the string ordered. Vertical fall can stagger,
-    // so the upper shot lead without the line crossing itself.
-    const swing = done ? 1 : easeSwing(intro.fall);
-    const fall = done ? 1 : shotFall(intro.fall, index, shots.length);
-    const x = lerp(laid.x, settled.x + (floatX - scene.lineX), swing);
-    const y = lerp(laid.y, settled.y + bob, fall);
-    return { id: shot.id, x, y };
+    if (done) return { id: shot.id, x: settled.x, y: settled.y };
+    const motion = motionFor(plan, shot.id);
+    const progress = shotProgress(intro.fall, motion);
+    // A bulk or olivette pulls the line sideways as it drops. Trailing shot
+    // stay on that line even while their own depth still lags.
+    const pulled = shot.group === "strung" ? progress : Math.max(progress, leadProgress * 0.82);
+    const swing = Math.min(1, pulled / Math.max(0.22, 1 - motion.straighten * 0.55));
+    const bow = curveOffset(intro.fall, motion, plan.curve, index, shots.length);
+    const strungBow =
+      shot.group === "strung" && shots.length > 1
+        ? Math.sin((index / (shots.length - 1)) * Math.PI) * plan.curve * (1 - progress)
+        : 0;
+    return {
+      id: shot.id,
+      x: lerp(laid.x, settled.x, swing) + bow + strungBow,
+      y: lerp(laid.y, settled.y, progress),
+    };
   });
 
-  for (let i = 1; i < shotPoses.length; i += 1) {
-    const above = shotPoses[i - 1]!;
-    const shot = shotPoses[i]!;
-    if (shot.y < above.y + 15) shot.y = above.y + 15;
+  if (intro.phase !== "laid") {
+    for (let i = 1; i < shotPoses.length; i += 1) {
+      const above = shotPoses[i - 1]!;
+      const shot = shotPoses[i]!;
+      const aboveItem = shots[i - 1]!;
+      const item = shots[i]!;
+      const settledGap = Math.max(
+        7,
+        yForDepth(item.positionMm, rig.depthMm, scene.waterY, scene.hookY) -
+          yForDepth(aboveItem.positionMm, rig.depthMm, scene.waterY, scene.hookY),
+      );
+      // Keep the real spacing visible while the string is still falling.
+      // A lagging dropper stays below the bulk by a share of that settled gap.
+      const open = 0.34 + 0.66 * shotProgress(intro.fall, motionFor(plan, item.id));
+      const gap = Math.max(7, settledGap * open);
+      if (shot.y < above.y + gap) shot.y = above.y + gap;
+    }
+  }
+
+  // While the stem is still swung out, the line leaves the tip toward the trail.
+  // Shot do not cross back to the left of the tip until the float is upright.
+  if (!done && Math.abs(rotationDeg) > 8) {
+    for (const shot of shotPoses) shot.x = Math.max(shot.x, stemTip.x + 6);
+  }
+
+  // Once the stem tip is under the surface, the line leaves downward.
+  // A slow shot near the float stays just below the tip rather than pulling the line back up the stem.
+  if (!done && stemTip.y > scene.waterY + 2 && shotPoses[0] && shotPoses[0].y < stemTip.y + 5) {
+    const lift = stemTip.y + 5 - shotPoses[0].y;
+    for (const shot of shotPoses) shot.y += lift * 0.35;
+    for (let i = 1; i < shotPoses.length; i += 1) {
+      const above = shotPoses[i - 1]!;
+      const shot = shotPoses[i]!;
+      if (shot.y < above.y + 7) shot.y = above.y + 7;
+    }
   }
 
   const hookSettled = { x: scene.lineX + (floatX - scene.lineX), y: scene.hookY + bob };
+  const hookFromFloat = Math.max(0, rig.depthMm);
   const hookLaid = {
-    x: stemTip.x + 8,
-    y: scene.waterY + 12 + shots.length * 11 + 18,
+    x: stemTip.x + 10 + hookFromFloat * laidScale,
+    y: scene.waterY + 3,
   };
-  const hookFall = input.bite || input.heldUnder || reducedMotion ? 1 : easeSwing(intro.fall);
+  const hookFall = done ? 1 : hookProgress(intro.fall, plan.hookLag);
   const lastShot = shotPoses[shotPoses.length - 1];
   const hook = {
     x: lerp(hookLaid.x, hookSettled.x, hookFall),
-    y: Math.max(lerp(hookLaid.y, hookSettled.y, hookFall), (lastShot?.y ?? hookLaid.y) + 16),
+    y: Math.max(lerp(hookLaid.y, hookSettled.y, hookFall), (lastShot?.y ?? hookLaid.y) + 12),
   };
   const joinSettled = {
     x: hookSettled.x,
     y: yForDepth(rig.hooklength.lengthMm, rig.depthMm, scene.waterY, scene.hookY) + bob,
   };
+  const joinLaidY = scene.waterY + 3;
   const join = {
-    x: lerp(hookLaid.x, joinSettled.x, hookFall),
-    y: lerp(scene.waterY + 12, joinSettled.y, hookFall),
+    x: lerp(hookLaid.x - 8, joinSettled.x, hookFall),
+    y: Math.max(lerp(joinLaidY, joinSettled.y, hookFall), (lastShot?.y ?? joinLaidY) + 6),
   };
+  if (join.y > hook.y - 8) join.y = hook.y - 8;
 
-  const first = shotPoses[0];
-  // While a shot is still beside the stem, leave the stem at that height.
-  // Starting at the stem tip would draw a second line back up beside the stem.
-  const stemSpan = stemTip.y - stemTop.y;
-  const leave =
-    first && stemSpan > 4 && first.y < stemTip.y - 2 && first.y > stemTop.y
-      ? {
-          x: stemTop.x + ((first.y - stemTop.y) / stemSpan) * (stemTip.x - stemTop.x),
-          y: first.y,
-        }
-      : { x: stemTip.x, y: stemTip.y };
-  const points = [leave, ...shotPoses, join, hook];
   const bristleTip = rotate({ x: floatX, y: floatTop }, pivot, rotationDeg);
   let shift = 0;
-  // Keep the laid float in frame, then keep the trailing shot and hook inside
-  // the right edge. A long stem laid sideways can otherwise push the hook off the card.
-  const leftMost = Math.min(bristleTip.x - scene.float.bristleWidth - 4, stemTop.x, floatX);
-  if (leftMost < 18) shift += 18 - leftMost;
+  const leftMost = Math.min(bristleTip.x - scene.float.bristleWidth - 4, stemTip.x, floatX);
+  if (leftMost < 16) shift += 16 - leftMost;
   if (shift !== 0) {
     floatX += shift;
     stemTip.x += shift;
     stemTop.x += shift;
-    leave.x += shift;
+    pivot.x += shift;
   }
-  const right = scene.width - 14;
+
+  const right = scene.width - 12;
   const trail = [...shotPoses, join, hook];
-  const trailMax = Math.max(...trail.map((point) => point.x));
+  const trailMax = Math.max(...trail.map((point) => point.x), stemTip.x);
   if (trailMax > right) {
-    const trailMin = stemTip.x + 6;
+    const trailMin = stemTip.x + 4;
     const span = Math.max(1, trailMax - trailMin);
     const fit = Math.max(8, right - trailMin);
     for (const point of trail) {
@@ -203,23 +338,30 @@ export function poseAt(input: PoseInput): AnimationPose {
     }
   }
 
-  const linePath = points.map((point, index) => `${index === 0 ? "M" : "L"} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`).join(" ");
+  const lineCurve = rig.pattern === "strung" || shots.every((shot) => shot.group === "strung");
+  const wave = reducedMotion || !input.playing ? 0 : 1.5;
+  // The line runs along the stem, then leaves the stem tip. One stroke, so the stem
+  // does not read as a second line beside the fishing line.
+  const linePath = lineThrough([stemTop, stemTip, ...shotPoses, join, hook], scene.waterY, lineCurve, input.waterPhase, wave);
 
   return {
     phase,
     floatTop,
     floatX,
     rotationDeg,
-    pivotX: pivot.x + shift,
+    pivotX: pivot.x,
     pivotY: pivot.y,
+    stemTop,
     stemTip,
     shots: shotPoses,
     join,
     hook,
     linePath,
+    lineCurve,
     labelsVisible: hookFall > 0.92 && Math.abs(rotationDeg) < 4,
     tipUnder: floatTop >= scene.waterY - 0.4,
     captionPhase: phase,
+    cockMs,
   };
 }
 

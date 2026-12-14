@@ -47,7 +47,7 @@ That listens on http://localhost:5173 and starts Vite with `--host`, so the serv
 
 PWA install and the service worker need a secure context: HTTPS, or `localhost` / `127.0.0.1`. Opening the app from another device by LAN address over plain HTTP will not register the service worker.
 
-The builder keeps the rig in progress on the device, and can save, list, open and delete named rigs in IndexedDB. The result screen includes a still-water presentation: the rig cocks, settles, and can play bite examples. The animation is part of the app bundle, so it works offline after the first load. There are no accounts, sync, sharing, or species starter rigs in this step.
+The builder keeps the rig in progress on the device, and can save, list, open and delete named rigs in IndexedDB. The result screen includes a still-water presentation: the rig cocks from the shot positions on that rig, settles, and can play bite examples. A change of pattern or shot position replays the fall. The animation is part of the app bundle, so it works offline after the first load. There are no accounts, sync, sharing, or species starter rigs in this step.
 
 Olivette gram steps are not approved. When a pattern needs an olivette, the angler types the grams. The app does not invent an olivette weight.
 

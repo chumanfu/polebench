@@ -63,11 +63,10 @@ export interface IntroPose {
   settle: number;
 }
 
-export function introAt(elapsedMs: number, band: DepthBand, reducedMotion: boolean): IntroPose {
+export function introAt(elapsedMs: number, band: DepthBand, reducedMotion: boolean, cockMs = cockDurationMs(band)): IntroPose {
   if (reducedMotion) {
     return { phase: "settled", fall: 1, rotationDeg: 0, heightBlend: 1, settle: 0 };
   }
-  const cockMs = cockDurationMs(band);
   if (elapsedMs < LAID_MS) {
     return { phase: "laid", fall: 0, rotationDeg: LAID_ROTATION_DEG, heightBlend: 0, settle: 0 };
   }
@@ -97,8 +96,8 @@ export function introAt(elapsedMs: number, band: DepthBand, reducedMotion: boole
   return { phase: "settled", fall: 1, rotationDeg: 0, heightBlend: 1, settle: 0 };
 }
 
-export function introDurationMs(band: DepthBand): number {
-  return LAID_MS + cockDurationMs(band) + SETTLE_MS;
+export function introDurationMs(band: DepthBand, cockMs = cockDurationMs(band)): number {
+  return LAID_MS + cockMs + SETTLE_MS;
 }
 
 export interface BitePose {

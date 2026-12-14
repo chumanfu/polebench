@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { checkBuoyancy, type Rig } from "../../engine/index";
   import { bandForDepth, biteAt, biteLabel, introDurationMs, type BiteKind } from "../animation/motion";
-  import { floatTransform, poseAt, sceneFor, type AnimationPose } from "../animation/pose";
+  import { cockMsFor, floatTransform, poseAt, sceneFor, type AnimationPose } from "../animation/pose";
   import { surfacePath } from "../animation/water";
   import { hookShape } from "../graphics/hook-profile";
   import { formatLength, formatState } from "../lib/format";
@@ -19,6 +19,7 @@
   const hookProfile = $derived(hookShape(rig.hook));
   const buoyancy = $derived(checkBuoyancy(rig.shot, rig.float.capacityG, rig.allowanceG));
   const band = $derived(bandForDepth(rig.depthMm));
+  const introMs = $derived(introDurationMs(band, cockMsFor(rig)));
 
   let reducedMotion = $state(false);
   let playing = $state(true);
@@ -46,7 +47,7 @@
     if (bite) return biteLabel(bite.kind, buoyancy.state);
     if (heldUnder) return biteLabel("under", buoyancy.state);
     if (pose.phase === "laid") return "Laid on the water. The float is not upright yet.";
-    if (pose.phase === "cocking") return `Cocking. The shot are falling through the ${band} depth.`;
+    if (pose.phase === "cocking") return `Cocking. The line is falling from the shot positions on this rig.`;
     if (pose.phase === "settling") return "Settling to the cocked tip.";
     return formatState(buoyancy.state, buoyancy.gramsShortG, buoyancy.gramsOverG);
   });
@@ -58,6 +59,7 @@
       float: next.float.libraryId ?? next.float.shape ?? "",
       hook: next.hook.size,
       hooklength: next.hooklength.lengthMm,
+      pattern: next.pattern,
       shot: next.shot.map((shot) => [shot.id, shot.positionMm, shot.weightG, shot.group]),
     });
   }
@@ -68,7 +70,7 @@
       bite = null;
       heldUnder = false;
       queuedBite = null;
-      elapsedMs = reducedMotion ? introDurationMs(band) : 0;
+      elapsedMs = reducedMotion ? introMs : 0;
     }
     lastRigKey = key;
   });
@@ -78,7 +80,7 @@
     const sync = () => {
       reducedMotion = media.matches;
       if (reducedMotion) {
-        elapsedMs = introDurationMs(bandForDepth(rig.depthMm));
+        elapsedMs = introDurationMs(bandForDepth(rig.depthMm), cockMsFor(rig));
         playing = false;
       }
     };
@@ -104,7 +106,7 @@
           } else {
             bite = { kind: bite.kind, elapsedMs: next };
           }
-        } else if (queuedBite && elapsedMs >= introDurationMs(bandForDepth(rig.depthMm))) {
+        } else if (queuedBite && elapsedMs >= introDurationMs(bandForDepth(rig.depthMm), cockMsFor(rig))) {
           bite = { kind: queuedBite, elapsedMs: 0 };
           queuedBite = null;
           heldUnder = false;
@@ -130,7 +132,7 @@
     queuedBite = null;
     waterPhase = 0;
     if (reducedMotion) {
-      elapsedMs = introDurationMs(band);
+      elapsedMs = introMs;
       playing = false;
       return;
     }
@@ -147,7 +149,7 @@
       return;
     }
     playing = true;
-    if (elapsedMs < introDurationMs(band)) {
+    if (elapsedMs < introMs) {
       queuedBite = kind;
       return;
     }
@@ -183,6 +185,9 @@
         <stop offset="0" stop-color="#8a7354" />
         <stop offset="1" stop-color="#5c4a34" />
       </linearGradient>
+      <clipPath id="under-{uid}">
+        <rect x="0" y={scene.waterY} width={scene.width} height={scene.height - scene.waterY} />
+      </clipPath>
     </defs>
 
     <g id="rig-backdrop-{uid}">
@@ -249,7 +254,7 @@
         d={surfacePath(scene.width, scene.waterY, reducedMotion || !playing ? 0 : waterPhase, reducedMotion || !playing ? 0 : 1.5)}
         fill="none"
         stroke="#f4fbfc"
-        stroke-width="1.6"
+        stroke-width="2.4"
       />
       <ellipse
         cx={pose.floatX}
@@ -262,6 +267,16 @@
         opacity={pose.rotationDeg > 12 ? 0.25 : 0.9}
       />
     </g>
+
+    <!-- Line last, so the surface stroke cannot open a gap in it. -->
+    <path
+      d={pose.linePath}
+      fill="none"
+      stroke="#102027"
+      stroke-width="1.7"
+      stroke-linejoin="round"
+      stroke-linecap="round"
+    />
 
     {#if pose.labelsVisible && pose.phase !== "bite" && pose.phase !== "held"}
       <g id="rig-labels-{uid}">
