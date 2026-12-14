@@ -4,10 +4,8 @@ import { sagBetween, spanSag } from "./curve.js";
 import { curveOffset, hookProgress, motionFor, planFall, shotProgress, type FallContext, type FallPlan } from "./fall.js";
 import {
   bandForDepth,
-  biteAt,
   cockDurationMs,
   introAt,
-  type BiteKind,
   type IntroPose,
   type MotionPhase,
 } from "./motion.js";
@@ -53,8 +51,6 @@ export interface PoseInput {
   reducedMotion: boolean;
   playing: boolean;
   waterPhase: number;
-  bite: { kind: BiteKind; elapsedMs: number } | null;
-  heldUnder: boolean;
 }
 
 function rotate(point: Point, pivot: Point, deg: number): Point {
@@ -199,10 +195,7 @@ export function poseAt(input: PoseInput): AnimationPose {
   const { rig, scene, reducedMotion } = input;
   const plan: FallPlan = planFall(rig.shot, rig.depthMm, rig.pattern, fallContext(rig));
   const cockMs = cockDurationMs(bandForDepth(rig.depthMm)) * plan.durationScale;
-  const bandIntro = introAt(input.elapsedMs, bandForDepth(rig.depthMm), reducedMotion, cockMs);
-  const intro: IntroPose = input.heldUnder && !input.bite
-    ? { phase: "held", fall: 1, rotationDeg: 0, heightBlend: 1, settle: 0 }
-    : bandIntro;
+  const intro: IntroPose = introAt(input.elapsedMs, bandForDepth(rig.depthMm), reducedMotion, cockMs);
 
   const settledTop = scene.floatTop;
   const bodyCentreOffset = scene.float.bristleLength + scene.float.bodyLength * 0.45;
@@ -216,27 +209,15 @@ export function poseAt(input: PoseInput): AnimationPose {
   // Start the laid float left of the settled line so the stem and the trailing string both fit.
   const laidX = scene.lineX - scene.float.stemLength * 0.42;
   let floatX = lerp(laidX, scene.lineX, intro.heightBlend);
-  let phase = intro.phase;
+  const phase = intro.phase;
   let bob = 0;
 
-  if (intro.phase === "settled" && input.playing && !reducedMotion && !input.heldUnder && !input.bite) {
+  if (intro.phase === "settled" && input.playing && !reducedMotion) {
     bob = idleBob(input.waterPhase, 1.4);
     floatTop += bob;
   }
 
-  if (input.heldUnder && !input.bite) {
-    floatTop = scene.waterY + 6;
-    phase = "held";
-  }
-
-  if (input.bite) {
-    const bite = biteAt(input.bite.kind, input.bite.elapsedMs, scene.float.bristleLength, reducedMotion);
-    floatTop = settledTop + bite.y;
-    floatX = scene.lineX + bite.x;
-    phase = bite.held ? "held" : bite.done ? "settled" : "bite";
-  }
-
-  const rotationDeg = input.bite || input.heldUnder ? 0 : intro.rotationDeg;
+  const rotationDeg = intro.rotationDeg;
   const pivot = { x: floatX, y: floatTop + bodyCentreOffset };
   const stemTop = rotate(
     { x: floatX, y: floatTop + scene.float.bristleLength + scene.float.bodyLength },
@@ -250,7 +231,7 @@ export function poseAt(input: PoseInput): AnimationPose {
   );
 
   const shots = orderedShot(rig.shot);
-  const done = Boolean(input.bite || input.heldUnder || reducedMotion);
+  const done = reducedMotion;
   const trailRoom = Math.max(40, scene.width - 16 - (stemTip.x + 12));
   const laidScale = Math.min(0.22, trailRoom / Math.max(rig.depthMm, 1));
 

@@ -316,7 +316,7 @@
           />
         </div>
       {:else}
-        <p class="muted">Still water. The float cocks to the shot on this rig. Bite buttons are examples, and they do not change the rig.</p>
+        <p class="muted">Still water. The float cocks to the shot on this rig, then settles.</p>
         <WaterAnimation {rig} />
       {/if}
     </div>

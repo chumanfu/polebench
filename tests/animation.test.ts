@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { checkBuoyancy } from "../src/engine/index.js";
 import { presentationWaterline } from "../src/app/graphics/rig-geometry.js";
 import {
-  biteAt,
-  biteLabel,
   cockDurationMs,
   introAt,
   introDurationMs,
@@ -32,8 +30,6 @@ function settledPose(sample = rig()) {
       reducedMotion: false,
       playing: false,
       waterPhase: 0,
-      bite: null,
-      heldUnder: false,
     }),
   };
 }
@@ -48,8 +44,6 @@ function cockPose(sample: ReturnType<typeof rig>, fallShare: number) {
     reducedMotion: false,
     playing: true,
     waterPhase: 0,
-    bite: null,
-    heldUnder: false,
   });
 }
 
@@ -160,8 +154,6 @@ describe("still-water pose", () => {
       reducedMotion: false,
       playing: true,
       waterPhase: 0,
-      bite: null,
-      heldUnder: false,
     });
     expect(pose.phase).toBe("cocking");
     const ys = pose.shots.map((shot) => shot.y);
@@ -183,8 +175,6 @@ describe("still-water pose", () => {
       reducedMotion: false,
       playing: true,
       waterPhase: 0,
-      bite: null,
-      heldUnder: false,
     });
     expect(strungPose.lineCurve).toBe(true);
     expect(strungPose.linePath.includes("Q")).toBe(true);
@@ -207,8 +197,6 @@ describe("still-water pose", () => {
       reducedMotion: false,
       playing: true,
       waterPhase: 0,
-      bite: null,
-      heldUnder: false,
     });
     expect(pose.phase).toBe("laid");
     for (const shot of pose.shots) {
@@ -256,43 +244,23 @@ describe("still-water pose", () => {
   });
 });
 
-describe("bite examples", () => {
-  it("returns a dip to the pose it started from, without leaving the tip under", () => {
-    const mid = biteAt("dip", 500, 100, false);
-    expect(mid.y).toBeGreaterThan(20);
-    const end = biteAt("dip", 1900, 100, false);
-    expect(end.done).toBe(true);
-    expect(end.held).toBe(false);
-    expect(end.y).toBe(0);
-    expect(tipFullyUnder(40, 150)).toBe(false);
-  });
-
-  it("holds the float under at the end of the pulled-under example", () => {
-    const end = biteAt("under", 1400, 100, false);
-    expect(end.held).toBe(true);
-    expect(end.y).toBeGreaterThan(60);
-    expect(tipFullyUnder(160, 150)).toBe(true);
-  });
-
-  it("lifts, then returns, and a slide returns to the starting line", () => {
-    expect(biteAt("lift", 500, 100, false).y).toBeLessThan(0);
-    expect(biteAt("lift", 1600, 100, false).y).toBe(0);
-    const slide = biteAt("slide", 800, 100, false);
-    expect(slide.x).toBeGreaterThan(10);
-    const back = biteAt("slide", 2200, 100, false);
-    expect(back.x).toBe(0);
-    expect(back.y).toBe(0);
-  });
-
-  it("labels a bite as an example, and says when the rig is not cocked", () => {
-    expect(biteLabel("dip", "cocked")).toContain("Example");
-    expect(biteLabel("dip", "cocked")).not.toContain("not cocked");
-    expect(biteLabel("under", "sitting-high")).toContain("not cocked");
-  });
-
-  it("jumps a reduced-motion bite to its end pose", () => {
-    expect(biteAt("dip", 0, 100, true)).toEqual({ y: 0, x: 0, done: true, held: false });
-    expect(biteAt("under", 0, 100, true).held).toBe(true);
+describe("resting pose", () => {
+  it("ends upright with the line settled and the tip still showing", () => {
+    const sample = rig({
+      shot: [
+        { id: "b1", size: "No. 6", weightG: 0.1, positionMm: 280, group: "bulk" },
+        { id: "b2", size: "No. 6", weightG: 0.1, positionMm: 268, group: "bulk" },
+        { id: "d1", size: "No. 10", weightG: 0.04, positionMm: 160, group: "dropper" },
+      ],
+    });
+    const { scene, pose } = settledPose(sample);
+    expect(pose.phase).toBe("settled");
+    expect(pose.rotationDeg).toBe(0);
+    expect(pose.floatX).toBeCloseTo(scene.lineX, 5);
+    expect(tipFullyUnder(pose.floatTop, scene.waterY)).toBe(false);
+    for (const shot of pose.shots) expect(shot.x).toBeCloseTo(scene.lineX, 5);
+    expect(pose.hook.x).toBeCloseTo(scene.lineX, 5);
+    expect(pose.hook.y).toBeGreaterThan(pose.shots[pose.shots.length - 1]!.y);
   });
 });
 
@@ -399,8 +367,6 @@ describe("placement drives the fall", () => {
       reducedMotion: false,
       playing: true,
       waterPhase: 0,
-      bite: null,
-      heldUnder: false,
     });
     expect(laid.linePath.startsWith(`M ${laid.stemTop.x.toFixed(2)} ${laid.stemTop.y.toFixed(2)}`)).toBe(true);
     expect(laid.linePath.includes(`${laid.stemTip.x.toFixed(2)} ${laid.stemTip.y.toFixed(2)}`)).toBe(true);
@@ -439,8 +405,6 @@ describe("placement drives the fall", () => {
       reducedMotion: false,
       playing: true,
       waterPhase: 0,
-      bite: null,
-      heldUnder: false,
     });
     const trail = laid.hook.x - laid.stemTip.x;
     expect(trail).toBeGreaterThan(70);
