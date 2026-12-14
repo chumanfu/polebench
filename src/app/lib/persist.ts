@@ -154,6 +154,25 @@ export async function duplicateSavedRig(id: string): Promise<SavedRigRecord> {
   return putRecord(record);
 }
 
+/** Copy a shared rig into the local library under a new id. The link is unchanged. */
+export async function saveCopiedRig(rig: SavedRigRecord["rig"]): Promise<SavedRigRecord> {
+  const now = new Date().toISOString();
+  const name = displayName(rig.name ?? "");
+  const record: SavedRigRecord = {
+    id: crypto.randomUUID(),
+    name,
+    rig: {
+      ...rig,
+      name,
+      createdAt: now,
+      updatedAt: now,
+      shot: rig.shot.map((item) => ({ ...item })),
+    },
+    updatedAt: now,
+  };
+  return putRecord(record);
+}
+
 export async function deleteSavedRig(id: string): Promise<void> {
   const db = await openDb();
   try {

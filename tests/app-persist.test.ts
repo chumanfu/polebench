@@ -8,6 +8,7 @@ import {
   loadSession,
   renameSavedRig,
   saveAsNamedRig,
+  saveCopiedRig,
   saveNamedRig,
   saveSession,
 } from "../src/app/lib/persist.js";
@@ -79,5 +80,15 @@ describe("local persistence", () => {
     const original = listed.find((row) => row.id === first.id);
     expect(original?.name).toBe("Original deck");
     expect(original?.rig.name).toBe("Original deck");
+  });
+
+  it("copies a shared rig under a new local id", async () => {
+    const session = suggestFromForm(updateForm(startNewRig(createSession()), emptyForm()));
+    const saved = await saveNamedRig(session, "Shared deck");
+    const copy = await saveCopiedRig(saved.rig);
+    expect(copy.id).not.toBe(saved.id);
+    expect(copy.name).toBe("Shared deck");
+    expect(copy.rig.shot).toEqual(saved.rig.shot);
+    expect(await listSavedRigs()).toHaveLength(2);
   });
 });

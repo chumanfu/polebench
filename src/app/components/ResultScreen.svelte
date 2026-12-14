@@ -2,6 +2,8 @@
   import { SHOT_SIZES, budgetFor, feetInchesToMm, metresToMm } from "../../engine/index";
   import { formatGrams, formatLength, formatState, nudgeLabel, patternLabel, shotLabel } from "../lib/format";
   import { saveAsNamedRig, saveNamedRig } from "../lib/persist";
+  import { encodeShareLink } from "../lib/share-codec";
+  import { renderShareImage, shareImageFileName, shareOrDownloadImage } from "../lib/share-image";
   import {
     addShotToRig,
     cancelSuggestAgain,
@@ -46,6 +48,11 @@
   let saveName = $state("");
   let saveAsName = $state("");
   const editingSaved = $derived(session.savedId !== null);
+  let includeNotes = $state(false);
+  let shareMessage = $state<string | null>(null);
+  let shareUrl = $state<string | null>(null);
+  let shareTooLong = $state(false);
+  let drawingHost = $state<HTMLDivElement | null>(null);
 
   $effect(() => {
     if (!rig) return;
@@ -73,6 +80,74 @@
       await onSaved();
     } catch {
       onChange({ ...session, message: "The rig was not saved." });
+    }
+  }
+
+  function diagramSvg(): SVGSVGElement | null {
+    return drawingHost?.querySelector("svg.diagram") ?? null;
+  }
+
+  function rigForShare(): typeof rig {
+    if (!rig) return null;
+    if (includeNotes) return rig;
+    const { notes: _notes, ...rest } = rig;
+    return rest;
+  }
+
+  async function shareImage() {
+    const source = rigForShare();
+    if (!source) return;
+    try {
+      const blob = await renderShareImage(source, diagramSvg());
+      const result = await shareOrDownloadImage(blob, shareImageFileName(source), source.name ?? "Untitled rig");
+      shareMessage = result === "shared" ? "Share sheet opened for the image." : "Share image downloaded.";
+    } catch {
+      shareMessage = "The share image could not be created.";
+    }
+  }
+
+  async function createShareLink() {
+    if (!rig) return;
+    shareTooLong = false;
+    shareUrl = null;
+    try {
+      const encoded = await encodeShareLink(rig, {
+        includeNotes,
+        origin: window.location.origin,
+        pathname: window.location.pathname,
+      });
+      if (!encoded.ok) {
+        shareTooLong = true;
+        shareMessage = encoded.message;
+        return;
+      }
+      shareUrl = encoded.url;
+      try {
+        await navigator.clipboard.writeText(encoded.url);
+        shareMessage = "Share link copied. The rig is in the link, not on a server.";
+      } catch {
+        shareMessage = "Share link ready. Copy it from the box below.";
+      }
+    } catch {
+      shareMessage = "The share link could not be created.";
+    }
+  }
+
+  async function shareLinkNative() {
+    if (!shareUrl) return;
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: rig?.name ?? "Untitled rig", url: shareUrl });
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      shareMessage = "Share link copied.";
+    } catch {
+      shareMessage = "Copy the share link from the box below.";
     }
   }
 
@@ -122,7 +197,9 @@
   <section class="card stack">
     <h2>Drawing</h2>
     <p class="muted">Side-on view. Positions are measured up from the hook. Drag a shot to move it.</p>
-    <RigDiagram {rig} onMove={(shotId, positionMm) => onChange(moveShotOnRig(session, shotId, positionMm))} />
+    <div bind:this={drawingHost}>
+      <RigDiagram {rig} onMove={(shotId, positionMm) => onChange(moveShotOnRig(session, shotId, positionMm))} />
+    </div>
   </section>
 
   <section class="card stack">
@@ -233,6 +310,34 @@
       <button type="button" onclick={() => onChange(goToInputs(session))}>Edit inputs</button>
       <button type="button" onclick={() => onChange(goToStart(session))}>Start screen</button>
     </div>
+  </section>
+
+  <section class="card stack">
+    <h2>Share</h2>
+    <p class="muted">Share a still image, or a read-only link. The link keeps the rig in the address hash, so it is not sent to the server. No account is needed to view it.</p>
+    {#if rig.notes?.bait || rig.notes?.venue}
+      <label class="tap">
+        <input type="checkbox" bind:checked={includeNotes} />
+        Include bait and venue notes
+      </label>
+      <p class="muted">Notes stay off unless you turn this on.</p>
+    {/if}
+    {#if shareMessage}
+      <p class={shareTooLong || shareMessage.includes("could not") ? "error" : "ok"}>{shareMessage}</p>
+    {/if}
+    <button class="primary" type="button" onclick={shareImage}>Share image</button>
+    <button type="button" onclick={createShareLink}>Create share link</button>
+    {#if shareTooLong}
+      <p class="warn">The image is the fallback when a link would pass 1,800 characters.</p>
+      <button type="button" onclick={shareImage}>Share as an image instead</button>
+    {/if}
+    {#if shareUrl}
+      <label>
+        Share link
+        <textarea readonly rows="3">{shareUrl}</textarea>
+      </label>
+      <button type="button" onclick={shareLinkNative}>Share or copy link</button>
+    {/if}
   </section>
 {:else}
   <p>No suggestion is open.</p>
