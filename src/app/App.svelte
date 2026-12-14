@@ -12,6 +12,8 @@
     continueRig,
     createSession,
     goToStart,
+    applyRenamedSave,
+    forgetDeletedSave,
     hasWorkInProgress,
     openSavedRig,
     setUnit,
@@ -123,7 +125,10 @@
         onNew={() => persist(startNewRig(session))}
         onContinue={() => persist(continueRig(session))}
         onOpen={(record) => persist(openSavedRig(session, record))}
-        onDeleted={refreshSaved}
+        onLibraryChanged={refreshSaved}
+        onRenamed={(id, name) => persist(applyRenamedSave(session, id, name))}
+        onDuplicated={() => undefined}
+        onDeleted={(id) => persist(forgetDeletedSave(session, id))}
         onInstall={installApp}
       />
     {:else if session.screen === "inputs"}

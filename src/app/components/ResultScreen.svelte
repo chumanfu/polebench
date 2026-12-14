@@ -1,7 +1,7 @@
 <script lang="ts">
   import { SHOT_SIZES, budgetFor, feetInchesToMm, metresToMm } from "../../engine/index";
   import { formatGrams, formatLength, formatState, nudgeLabel, patternLabel, shotLabel } from "../lib/format";
-  import { saveNamedRig } from "../lib/persist";
+  import { saveAsNamedRig, saveNamedRig } from "../lib/persist";
   import {
     addShotToRig,
     cancelSuggestAgain,
@@ -44,10 +44,13 @@
   let hookMetres = $state("0.102");
   let olivetteText = $state("");
   let saveName = $state("");
+  let saveAsName = $state("");
+  const editingSaved = $derived(session.savedId !== null);
 
   $effect(() => {
     if (!rig) return;
     saveName = rig.name ?? session.form.name;
+    if (!saveAsName) saveAsName = saveName ? `${saveName} copy` : "";
     const olivette = rig.shot.find((item) => item.group === "olivette");
     olivetteText = olivette?.olivetteMarkingG !== undefined ? String(olivette.olivetteMarkingG) : "";
   });
@@ -67,6 +70,21 @@
     try {
       const record = await saveNamedRig(session, saveName);
       onChange(markSaved(session, record.id, record.name));
+      await onSaved();
+    } catch {
+      onChange({ ...session, message: "The rig was not saved." });
+    }
+  }
+
+  async function saveAs() {
+    if (!rig) return;
+    try {
+      const record = await saveAsNamedRig(session, saveAsName || saveName);
+      onChange({
+        ...markSaved(session, record.id, record.name),
+        message: "Saved as a new rig on this device. The earlier save is unchanged.",
+      });
+      saveAsName = `${record.name} copy`;
       await onSaved();
     } catch {
       onChange({ ...session, message: "The rig was not saved." });
@@ -196,11 +214,21 @@
 
   <section class="card stack">
     <h2>Save on this device</h2>
+    {#if editingSaved}
+      <p class="muted">Saving updates this named rig. Save as makes a second copy and leaves the original as it was last saved.</p>
+    {/if}
     <label>
       Name
       <input bind:value={saveName} />
     </label>
-    <button class="primary" type="button" onclick={save}>Save rig</button>
+    <button class="primary" type="button" onclick={save}>{editingSaved ? "Save changes" : "Save rig"}</button>
+    {#if editingSaved}
+      <label>
+        Save as a new name
+        <input bind:value={saveAsName} />
+      </label>
+      <button type="button" onclick={saveAs}>Save as a new rig</button>
+    {/if}
     <div class="row">
       <button type="button" onclick={() => onChange(goToInputs(session))}>Edit inputs</button>
       <button type="button" onclick={() => onChange(goToStart(session))}>Start screen</button>
