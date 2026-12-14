@@ -1,6 +1,7 @@
 import type { Rig, ShotItem } from "../../engine/index.js";
 import { buildScene, positionY, type FloatMetrics, type RigScene } from "../graphics/rig-geometry.js";
-import { curveOffset, hookProgress, motionFor, planFall, shotProgress, type FallPlan } from "./fall.js";
+import { sagBetween, spanSag } from "./curve.js";
+import { curveOffset, hookProgress, motionFor, planFall, shotProgress, type FallContext, type FallPlan } from "./fall.js";
 import {
   bandForDepth,
   biteAt,
@@ -113,8 +114,18 @@ function shotY(scene: RigScene, rig: Rig, positionMm: number): number {
   return positionY(scene, rig.depthMm, positionMm);
 }
 
+export function fallContext(rig: Rig): FallContext {
+  return {
+    capacityG: rig.float.capacityG,
+    allowanceG: rig.allowanceG,
+    mainlineMm: rig.mainline.diameterMm,
+    hooklengthMm: rig.hooklength.lengthMm,
+    hooklengthLineMm: rig.hooklength.line.diameterMm,
+  };
+}
+
 export function cockMsFor(rig: Rig): number {
-  const plan = planFall(rig.shot, rig.depthMm, rig.pattern);
+  const plan = planFall(rig.shot, rig.depthMm, rig.pattern, fallContext(rig));
   return cockDurationMs(bandForDepth(rig.depthMm)) * plan.durationScale;
 }
 
@@ -144,20 +155,38 @@ function linePoints(points: Point[], waterY: number, phase: number, amplitude: n
   return drawn;
 }
 
-function lineThrough(points: Point[], waterY: number, curve: boolean, phase: number, amplitude: number): string {
+function lineThrough(
+  points: Point[],
+  waterY: number,
+  phase: number,
+  amplitude: number,
+  sag: { settled: boolean; fall: number; lineMm: number; hooklengthMm: number },
+  right: number,
+): string {
   const drawn = linePoints(points, waterY, phase, amplitude);
-  if (!curve || drawn.length < 3) {
-    return drawn.map((point, index) => `${index === 0 ? "M" : "L"} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`).join(" ");
-  }
+  if (drawn.length === 0) return "";
   let path = `M ${drawn[0]!.x.toFixed(2)} ${drawn[0]!.y.toFixed(2)}`;
-  for (let i = 1; i < drawn.length - 1; i += 1) {
-    const current = drawn[i]!;
+  for (let i = 0; i < drawn.length - 1; i += 1) {
+    const point = drawn[i]!;
     const next = drawn[i + 1]!;
-    const mid = { x: (current.x + next.x) / 2, y: (current.y + next.y) / 2 };
-    path += ` Q ${current.x.toFixed(2)} ${current.y.toFixed(2)} ${mid.x.toFixed(2)} ${mid.y.toFixed(2)}`;
+    // The stem is the float. The fishing line starts curving once it leaves the tip.
+    const alongStem = i === 0;
+    const underwater = point.y >= waterY - 1 && next.y >= waterY - 1;
+    const bow = alongStem || !underwater ? 0 : spanSag(point, next, sag);
+    const belly = bow > 0.4 ? sagBetween(point, next, bow, 5) : [];
+    if (belly.length === 0) {
+      path += ` L ${next.x.toFixed(2)} ${next.y.toFixed(2)}`;
+      continue;
+    }
+    const control = belly[Math.floor(belly.length / 2)]!;
+    const prev = drawn[i - 1] ?? point;
+    const after = drawn[i + 2] ?? next;
+    // Pull the control toward the neighbouring knots so the join at a shot stays a curve.
+    const cx = Math.min(right, Math.max(8, control.x * 0.72 + ((prev.x + after.x) / 2) * 0.28));
+    const cy = control.y * 0.86 + ((prev.y + after.y) / 2) * 0.14;
+    path += ` Q ${cx.toFixed(2)} ${cy.toFixed(2)} ${next.x.toFixed(2)} ${next.y.toFixed(2)}`;
+    path += ` L ${next.x.toFixed(2)} ${next.y.toFixed(2)}`;
   }
-  const last = drawn[drawn.length - 1]!;
-  path += ` L ${last.x.toFixed(2)} ${last.y.toFixed(2)}`;
   return path;
 }
 
@@ -168,7 +197,7 @@ function lineThrough(points: Point[], waterY: number, curve: boolean, phase: num
  */
 export function poseAt(input: PoseInput): AnimationPose {
   const { rig, scene, reducedMotion } = input;
-  const plan: FallPlan = planFall(rig.shot, rig.depthMm, rig.pattern);
+  const plan: FallPlan = planFall(rig.shot, rig.depthMm, rig.pattern, fallContext(rig));
   const cockMs = cockDurationMs(bandForDepth(rig.depthMm)) * plan.durationScale;
   const bandIntro = introAt(input.elapsedMs, bandForDepth(rig.depthMm), reducedMotion, cockMs);
   const intro: IntroPose = input.heldUnder && !input.bite
@@ -280,6 +309,16 @@ export function poseAt(input: PoseInput): AnimationPose {
     }
   }
 
+  // Round the falling chain so neighbouring shot sit on one arc, not a hinge.
+  if (!done && (intro.phase === "cocking" || intro.phase === "settling") && shotPoses.length > 1) {
+    const xs = shotPoses.map((shot) => shot.x);
+    for (let i = 0; i < shotPoses.length; i += 1) {
+      const prev = xs[i - 1] ?? stemTip.x + 8;
+      const next = xs[i + 1] ?? xs[i]! + 18;
+      shotPoses[i]!.x = prev * 0.22 + xs[i]! * 0.56 + next * 0.22;
+    }
+  }
+
   // While the stem is still swung out, the line leaves the tip toward the trail.
   // Shot do not cross back to the left of the tip until the float is upright.
   if (!done && Math.abs(rotationDeg) > 8) {
@@ -344,11 +383,25 @@ export function poseAt(input: PoseInput): AnimationPose {
     }
   }
 
-  const lineCurve = rig.pattern === "strung" || shots.every((shot) => shot.group === "strung");
+  // Every pattern curves. A strung string bows more while it falls; a settled line keeps a gentle sag.
+  const lineCurve = true;
   const wave = reducedMotion || !input.playing ? 0 : 1.5;
   // The line runs along the stem, then leaves the stem tip. One stroke, so the stem
   // does not read as a second line beside the fishing line.
-  const linePath = lineThrough([stemTop, stemTip, ...shotPoses, join, hook], scene.waterY, lineCurve, input.waterPhase, wave);
+  const settledLine = done || intro.fall >= 0.98;
+  const linePath = lineThrough(
+    [stemTop, stemTip, ...shotPoses, join, hook],
+    scene.waterY,
+    input.waterPhase,
+    wave,
+    {
+      settled: settledLine,
+      fall: intro.fall,
+      lineMm: (rig.mainline.diameterMm + rig.hooklength.line.diameterMm) / 2,
+      hooklengthMm: rig.hooklength.lengthMm,
+    },
+    scene.width - 8,
+  );
 
   return {
     phase,
