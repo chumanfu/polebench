@@ -486,6 +486,8 @@ export function applySuggestion(rig: Rig, suggestion: SuggestionResult): Rig {
     pattern: suggestion.pattern,
     suggestedPattern: suggestion.pattern,
     shot: suggestion.shot.map((item) => ({ ...item })),
+    suggestedShot: suggestion.shot.map((item) => ({ ...item })),
+    manualOverride: false,
     allowanceG: suggestion.allowanceG,
   };
 }

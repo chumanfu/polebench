@@ -1,12 +1,16 @@
 import {
-  NUDGE_MM,
   addShot,
   applySuggestion,
   buoyancyOf,
   changeHooklength,
   changeShotSize,
+  cloneRigRecord,
+  constrainShotPosition,
+  migrateRig,
   moveShot,
+  nudgeConstrained,
   removeShot,
+  restoreSuggestedPlacement,
   suggest,
   type AdjustmentResult,
   type BuoyancyResult,
@@ -59,16 +63,7 @@ export function hasWorkInProgress(session: BuilderSession): boolean {
 }
 
 function cloneRig(rig: Rig): Rig {
-  return {
-    ...rig,
-    float: { ...rig.float },
-    mainline: { ...rig.mainline },
-    hooklength: { ...rig.hooklength, line: { ...rig.hooklength.line } },
-    hook: { ...rig.hook },
-    patternOptions: { ...rig.patternOptions },
-    shot: rig.shot.map((item) => ({ ...item })),
-    ...(rig.notes ? { notes: { ...rig.notes } } : {}),
-  };
+  return cloneRigRecord(rig);
 }
 
 function withMessage(session: BuilderSession, message: string | null): BuilderSession {
@@ -171,13 +166,22 @@ export function removeShotFromRig(session: BuilderSession, shotId: string): Buil
 
 export function moveShotOnRig(session: BuilderSession, shotId: string, positionMm: number): BuilderSession {
   if (!session.rig) return withMessage(session, "There is no rig to adjust.");
-  return applyAdjustment(session, moveShot(session.rig, shotId, positionMm, suggestOptionsFor(session.form)));
+  const placed = constrainShotPosition(session.rig, shotId, positionMm, session.rig.displayUnit);
+  const current = session.rig.shot.find((item) => item.id === shotId);
+  if (current && Math.abs(current.positionMm - placed) < 0.05) return session;
+  return applyAdjustment(session, moveShot(session.rig, shotId, placed, suggestOptionsFor(session.form)));
 }
 
 export function nudgeShot(session: BuilderSession, shotId: string, direction: -1 | 1): BuilderSession {
-  const shot = session.rig?.shot.find((item) => item.id === shotId);
-  if (!session.rig || !shot) return withMessage(session, "That shot is not on the rig.");
-  return moveShotOnRig(session, shotId, shot.positionMm + direction * NUDGE_MM);
+  if (!session.rig) return withMessage(session, "There is no rig to adjust.");
+  const placed = nudgeConstrained(session.rig, shotId, direction, session.rig.displayUnit);
+  if (placed === null) return withMessage(session, "That shot is not on the rig.");
+  return moveShotOnRig(session, shotId, placed);
+}
+
+export function resetSuggestedPlacement(session: BuilderSession): BuilderSession {
+  if (!session.rig) return withMessage(session, "There is no rig to adjust.");
+  return applyAdjustment(session, restoreSuggestedPlacement(session.rig, suggestOptionsFor(session.form)));
 }
 
 export function resizeShot(session: BuilderSession, shotId: string, size: ShotSize): BuilderSession {
@@ -266,7 +270,8 @@ export function confirmSuggestAgain(session: BuilderSession): BuilderSession {
 }
 
 export function openSavedRig(session: BuilderSession, record: SavedRigRecord): BuilderSession {
-  const rig = cloneRig(record.rig);
+  const migrated = migrateRig(record.rig) ?? record.rig;
+  const rig = cloneRig(migrated);
   return {
     ...createSession(rig.displayUnit),
     screen: rig.shot.length > 0 ? "result" : "inputs",

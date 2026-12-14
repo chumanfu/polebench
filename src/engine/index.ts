@@ -10,6 +10,7 @@ export {
   NUDGE_MM,
   OLIVETTE_CAPACITY_G,
   SCHEMA_VERSION,
+  SNAP_INCH_MM,
   SHOT_SCALE_ID,
   STARTING_POINT_NOTE,
   TOUCH_GAP_MM,
@@ -67,6 +68,14 @@ export { RATING_GRAMS, normaliseRating, resolveCapacity } from "./ratings.js";
 export { checkBuoyancy, shotTotalG } from "./buoyancy.js";
 export { validateRig, positionOnLine } from "./validate.js";
 export { createRig } from "./rig.js";
+export { cloneRigRecord, migrateRig } from "./migrate.js";
+export {
+  MIN_DRAG_GAP_MM,
+  constrainShotPosition,
+  nudgeConstrained,
+  snapPositionMm,
+  snapStepMm,
+} from "./shot-edit.js";
 export { applySuggestion, budgetFor, suggest, type SuggestOptions } from "./suggest.js";
 export {
   addShot,
@@ -78,6 +87,7 @@ export {
   changeShotSize,
   moveShot,
   removeShot,
+  restoreSuggestedPlacement,
 } from "./adjust.js";
 export {
   chartStepWeightsG,

@@ -2,6 +2,7 @@ import { checkBuoyancy } from "./buoyancy.js";
 import { roundGrams } from "./grams.js";
 import { isShotSize, shotWeightG, type ShotSize } from "./shot-scale.js";
 import { suggest, type SuggestOptions } from "./suggest.js";
+import type { PatternId } from "./types.js";
 import type { AdjustmentResult, FieldIssue, Rig, ShotGroup, ShotItem } from "./types.js";
 import { positionOnLine, validateRig } from "./validate.js";
 
@@ -47,7 +48,13 @@ function sameSuggestion(rig: Rig, options?: SuggestOptions): boolean {
 
 function finishEdit(rig: Rig, options?: SuggestOptions): AdjustmentResult {
   const pattern = sameSuggestion(rig, options) && rig.suggestedPattern ? rig.suggestedPattern : "edited";
-  const next: Rig = { ...rig, pattern, shot: rig.shot.map((item) => ({ ...item })) };
+  const next: Rig = {
+    ...rig,
+    pattern,
+    manualOverride: pattern === "edited",
+    shot: rig.shot.map((item) => ({ ...item })),
+    suggestedShot: (rig.suggestedShot ?? []).map((item) => ({ ...item })),
+  };
   return {
     ok: true,
     rig: next,
@@ -171,6 +178,46 @@ export function changeCapacity(rig: Rig, capacityG: number): AdjustmentResult {
 export function changeMainlineDiameter(rig: Rig, diameterMm: number): AdjustmentResult {
   if (!(diameterMm > 0)) return fail(rig, "mainline.diameterMm", "Mainline diameter must be greater than 0.");
   const next: Rig = { ...rig, mainline: { ...rig.mainline, diameterMm } };
+  return {
+    ok: true,
+    rig: next,
+    buoyancy: checkBuoyancy(next.shot, next.float.capacityG, next.allowanceG),
+    errors: [],
+  };
+}
+
+export function restoreSuggestedPlacement(rig: Rig, options?: SuggestOptions): AdjustmentResult {
+  const stored = rig.suggestedShot ?? [];
+  if (stored.length > 0) {
+    const next: Rig = {
+      ...rig,
+      pattern: rig.suggestedPattern ?? rig.pattern,
+      manualOverride: false,
+      shot: stored.map((item) => ({ ...item })),
+      suggestedShot: stored.map((item) => ({ ...item })),
+    };
+    return {
+      ok: true,
+      rig: next,
+      buoyancy: checkBuoyancy(next.shot, next.float.capacityG, next.allowanceG),
+      errors: [],
+    };
+  }
+  const pattern: PatternId =
+    rig.suggestedPattern ?? (rig.pattern === "edited" ? "bulk-plus-droppers" : rig.pattern);
+  const suggestion = suggest({ ...rig, pattern, shot: [] }, options);
+  if (!suggestion.ok || !suggestion.pattern) {
+    return fail(rig, "pattern", suggestion.errors[0]?.message ?? "The engine placement could not be restored.");
+  }
+  const next: Rig = {
+    ...rig,
+    pattern: suggestion.pattern,
+    suggestedPattern: suggestion.pattern,
+    manualOverride: false,
+    shot: suggestion.shot.map((item) => ({ ...item })),
+    suggestedShot: suggestion.shot.map((item) => ({ ...item })),
+    allowanceG: suggestion.allowanceG,
+  };
   return {
     ok: true,
     rig: next,

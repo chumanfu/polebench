@@ -82,6 +82,33 @@ describe("local persistence", () => {
     expect(original?.rig.name).toBe("Original deck");
   });
 
+  it("migrates a version-1 saved rig when the library is listed", async () => {
+    const session = suggestFromForm(updateForm(startNewRig(createSession()), emptyForm()));
+    const saved = await saveNamedRig(session, "Legacy deck");
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("polebench", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("rigs", "readwrite");
+      const legacy = {
+        ...saved,
+        rig: { ...saved.rig, schemaVersion: 1, pattern: "edited" },
+      };
+      delete (legacy.rig as { suggestedShot?: unknown }).suggestedShot;
+      delete (legacy.rig as { manualOverride?: unknown }).manualOverride;
+      tx.objectStore("rigs").put(legacy);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    const listed = await listSavedRigs();
+    expect(listed[0]?.rig.schemaVersion).toBe(2);
+    expect(listed[0]?.rig.manualOverride).toBe(true);
+    expect(listed[0]?.rig.shot.length).toBe(saved.rig.shot.length);
+  });
+
   it("copies a shared rig under a new local id", async () => {
     const session = suggestFromForm(updateForm(startNewRig(createSession()), emptyForm()));
     const saved = await saveNamedRig(session, "Shared deck");

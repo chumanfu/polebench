@@ -47,7 +47,11 @@ export const SHALLOW_LETTER_BAN_MAX_G = 0.3;
 
 export const SHOT_SCALE_ID = "starter-library-chart-weights";
 
-export const SCHEMA_VERSION = 1;
+/** Version 2 stores a manual shot override and the last suggested placement. */
+export const SCHEMA_VERSION = 2;
+
+/** Drag and keyboard snap on a feet-and-inches rig. */
+export const SNAP_INCH_MM = MM_PER_INCH / 4;
 
 export const STARTING_POINT_NOTE =
   "These figures are a starting point. Finish the shooting in the water.";

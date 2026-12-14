@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { SHOT_SIZES, budgetFor, feetInchesToMm, metresToMm } from "../../engine/index";
+  import { COCKED_TOLERANCE_G, SHOT_SIZES, budgetFor, feetInchesToMm, metresToMm } from "../../engine/index";
   import { formatGrams, formatLength, formatState, nudgeLabel, patternLabel, shotLabel } from "../lib/format";
   import { saveAsNamedRig, saveNamedRig } from "../lib/persist";
   import { encodeShareLink } from "../lib/share-codec";
@@ -16,6 +16,7 @@
     redo,
     removeShotFromRig,
     requestSuggestAgain,
+    resetSuggestedPlacement,
     resizeShot,
     setHooklength,
     setOlivetteGrams,
@@ -55,6 +56,13 @@
   let shareTooLong = $state(false);
   let drawingHost = $state<HTMLDivElement | null>(null);
   let resultView = $state<ResultView>(loadResultView());
+  let undoToast = $state(false);
+  let toastTimer = 0;
+  const remainderG = $derived(
+    rig && buoyancy ? Math.max(0, budgetFor(rig.float.capacityG, rig.allowanceG) - buoyancy.shotTotalG) : 0,
+  );
+  const edited = $derived(Boolean(rig?.manualOverride || rig?.pattern === "edited"));
+  const cockWarning = $derived(Boolean(edited && buoyancy && buoyancy.state !== "cocked"));
 
   function showView(view: ResultView) {
     resultView = view;
@@ -102,6 +110,26 @@
 
   function diagramSvg(): SVGSVGElement | null {
     return drawingHost?.querySelector("svg.diagram") ?? null;
+  }
+
+  function showUndoToast() {
+    undoToast = true;
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      undoToast = false;
+    }, 6000);
+  }
+
+  function removeFromDrawing(shotId: string) {
+    const next = removeShotFromRig(session, shotId);
+    onChange(next);
+    if (next.rig && next.rig.shot.length !== session.rig?.shot.length) showUndoToast();
+  }
+
+  function undoFromToast() {
+    onChange(undo(session));
+    undoToast = false;
+    window.clearTimeout(toastTimer);
   }
 
   function rigForShare(): typeof rig {
@@ -207,13 +235,15 @@
       </div>
       <div>
         <dt>Remainder</dt>
-        <dd>
-          {#if session.suggestion}
-            {formatGrams(session.suggestion.remainderG, 3)}
-          {:else}
-            {formatGrams(Math.max(0, budgetFor(rig.float.capacityG, rig.allowanceG) - buoyancy.shotTotalG), 3)}
-          {/if}
-        </dd>
+        <dd>{formatGrams(remainderG, 3)}</dd>
+      </div>
+      <div>
+        <dt>Load</dt>
+        <dd>{formatGrams(buoyancy.loadG, 3)}</dd>
+      </div>
+      <div>
+        <dt>Difference</dt>
+        <dd>{formatGrams(buoyancy.differenceG, 3)}</dd>
       </div>
       <div>
         <dt>Allowance</dt>
@@ -222,7 +252,19 @@
     </dl>
     <p class={buoyancy.state === "cocked" ? "ok" : "warn"}>
       {formatState(buoyancy.state, buoyancy.gramsShortG, buoyancy.gramsOverG)}
+      {#if Math.abs(buoyancy.differenceG) <= COCKED_TOLERANCE_G && rig.shot.length > 0}
+        · within ±{formatGrams(COCKED_TOLERANCE_G, 2)}
+      {:else}
+        · outside ±{formatGrams(COCKED_TOLERANCE_G, 2)}
+      {/if}
     </p>
+    {#if cockWarning}
+      <p class="warn" role="status">This edited rig no longer cocks within the ±{formatGrams(COCKED_TOLERANCE_G, 2)} tolerance. The drawing and animation show the current tip.</p>
+    {/if}
+    {#if edited}
+      <p class="muted">Shot positions are your override of the engine placement.</p>
+      <button type="button" onclick={() => onChange(resetSuggestedPlacement(session))}>Reset to suggested placement</button>
+    {/if}
     <p class="muted">The float is checked against its rated capacity. Finish the shooting in the water.</p>
     {#if session.suggestion}
       {#each session.suggestion.flags as flag (flag.code + flag.message)}
@@ -256,9 +298,13 @@
     </div>
     <div id="rig-view-panel" role="tabpanel" aria-labelledby={resultView === "drawing" ? "rig-view-drawing" : "rig-view-animation"}>
       {#if resultView === "drawing"}
-        <p class="muted">Side-on view. Positions are measured up from the hook. Drag a shot to move it.</p>
+        <p class="muted">Side-on view. Positions are measured up from the hook. Select a shot, then drag it along the line or tap × to remove it.</p>
         <div bind:this={drawingHost}>
-          <RigDiagram {rig} onMove={(shotId, positionMm) => onChange(moveShotOnRig(session, shotId, positionMm))} />
+          <RigDiagram
+            {rig}
+            onMove={(shotId, positionMm) => onChange(moveShotOnRig(session, shotId, positionMm))}
+            onRemove={removeFromDrawing}
+          />
         </div>
       {:else}
         <p class="muted">Still water. The float cocks to the shot on this rig. Bite buttons are examples, and they do not change the rig.</p>
@@ -403,6 +449,12 @@
       <button type="button" onclick={shareLinkNative}>Share or copy link</button>
     {/if}
   </section>
+  {#if undoToast}
+    <div class="undo-toast" role="status">
+      <p>Shot removed.</p>
+      <button type="button" onclick={undoFromToast}>Undo</button>
+    </div>
+  {/if}
 {:else}
   <p>No suggestion is open.</p>
 {/if}

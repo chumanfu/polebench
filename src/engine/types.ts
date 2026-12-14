@@ -104,6 +104,13 @@ export interface Rig {
   suggestedPattern?: PatternId;
   patternOptions: PatternOptions;
   shot: ShotItem[];
+  /**
+   * Last engine placement. Reset restores this list. Empty on a migrated
+   * version-1 rig until the angler asks to suggest again or reset re-runs the engine.
+   */
+  suggestedShot?: ShotItem[];
+  /** True after a shot edit that overrides the engine placement. */
+  manualOverride?: boolean;
   allowanceG: number;
   shotScaleId: string;
   displayUnit: DisplayUnit;

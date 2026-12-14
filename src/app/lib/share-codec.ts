@@ -1,6 +1,7 @@
 import {
   SCHEMA_VERSION,
   isShotSize,
+  migrateRig,
   validateRig,
   type BarbState,
   type DisplayUnit,
@@ -78,6 +79,8 @@ interface CompactRig {
   sp?: string;
   po: PatternOptions;
   s: CompactShot[];
+  ss?: CompactShot[];
+  mo?: boolean;
   a: number;
   sc: string;
   u: DisplayUnit;
@@ -114,36 +117,44 @@ export function displayShareName(name: string | undefined): string {
 }
 
 export function compactShareRig(rig: Rig, includeNotes = false): CompactRig {
+  const current = migrateRig(rig) ?? rig;
   const compact: CompactRig = {
-    v: rig.schemaVersion,
+    v: SCHEMA_VERSION,
     n: displayShareName(rig.name),
-    f: { ...rig.float },
-    ml: { ...rig.mainline },
-    hl: { lengthMm: rig.hooklength.lengthMm, line: { ...rig.hooklength.line } },
-    hk: { ...rig.hook },
-    d: rig.depthMm,
-    p: rig.pattern,
-    po: { ...rig.patternOptions },
-    s: rig.shot.map((item) => ({
-      i: item.id,
-      ...(item.size ? { z: item.size } : {}),
-      ...(item.olivetteMarkingG !== undefined ? { o: item.olivetteMarkingG } : {}),
-      w: item.weightG,
-      p: item.positionMm,
-      g: item.group,
-    })),
-    a: rig.allowanceG,
-    sc: rig.shotScaleId,
-    u: rig.displayUnit,
+    f: { ...current.float },
+    ml: { ...current.mainline },
+    hl: { lengthMm: current.hooklength.lengthMm, line: { ...current.hooklength.line } },
+    hk: { ...current.hook },
+    d: current.depthMm,
+    p: current.pattern,
+    po: { ...current.patternOptions },
+    s: current.shot.map(compactShot),
+    a: current.allowanceG,
+    sc: current.shotScaleId,
+    u: current.displayUnit,
   };
-  if (rig.suggestedPattern) compact.sp = rig.suggestedPattern;
-  if (includeNotes && rig.notes && (rig.notes.bait || rig.notes.venue)) {
+  if (current.name) compact.n = displayShareName(current.name);
+  if (current.suggestedPattern) compact.sp = current.suggestedPattern;
+  if (current.manualOverride) compact.mo = true;
+  if (current.suggestedShot && current.suggestedShot.length > 0) compact.ss = current.suggestedShot.map(compactShot);
+  if (includeNotes && current.notes && (current.notes.bait || current.notes.venue)) {
     compact.notes = {
-      ...(rig.notes.bait ? { bait: rig.notes.bait } : {}),
-      ...(rig.notes.venue ? { venue: rig.notes.venue } : {}),
+      ...(current.notes.bait ? { bait: current.notes.bait } : {}),
+      ...(current.notes.venue ? { venue: current.notes.venue } : {}),
     };
   }
   return compact;
+}
+
+function compactShot(item: ShotItem): CompactShot {
+  return {
+    i: item.id,
+    ...(item.size ? { z: item.size } : {}),
+    ...(item.olivetteMarkingG !== undefined ? { o: item.olivetteMarkingG } : {}),
+    w: item.weightG,
+    p: item.positionMm,
+    g: item.group,
+  };
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -311,7 +322,7 @@ function readNotes(value: unknown): RigNotes | null | undefined {
 export function rigFromCompact(value: unknown): Rig | null {
   const row = asRecord(value);
   if (!row) return null;
-  if (row.v !== SCHEMA_VERSION) return null;
+  if (row.v !== 1 && row.v !== SCHEMA_VERSION) return null;
   if (typeof row.n !== "string") return null;
   const float = readFloat(row.f);
   const mainline = readLine(row.ml);
@@ -332,8 +343,17 @@ export function rigFromCompact(value: unknown): Rig | null {
     if (!parsed) return null;
     shot.push(parsed);
   }
+  const suggestedShot: ShotItem[] = [];
+  if (row.ss !== undefined) {
+    if (!Array.isArray(row.ss)) return null;
+    for (const item of row.ss) {
+      const parsed = readShot(item);
+      if (!parsed) return null;
+      suggestedShot.push(parsed);
+    }
+  }
   const rig: Rig = {
-    schemaVersion: SCHEMA_VERSION,
+    schemaVersion: typeof row.v === "number" ? row.v : 1,
     name: displayShareName(row.n),
     float,
     mainline,
@@ -343,13 +363,15 @@ export function rigFromCompact(value: unknown): Rig | null {
     pattern: row.p as PatternName,
     patternOptions,
     shot,
+    suggestedShot,
+    manualOverride: row.mo === true || row.p === "edited",
     allowanceG: row.a,
     shotScaleId: row.sc,
     displayUnit: row.u as DisplayUnit,
   };
   if (typeof row.sp === "string") rig.suggestedPattern = row.sp as PatternId;
   if (notes && (notes.bait || notes.venue)) rig.notes = notes;
-  return rig;
+  return migrateRig(rig);
 }
 
 export function parseShareHash(hash: string): { version: number; payload: string } | null {
@@ -392,7 +414,7 @@ export async function decodeShareHash(hash: string): Promise<ShareDecodeResult> 
   const parsed = parseShareHash(hash);
   if (!parsed) return fail("damaged", DAMAGED);
   if (parsed.version > SCHEMA_VERSION) return fail("newer-schema", NEWER);
-  if (parsed.version !== SCHEMA_VERSION) return fail("damaged", DAMAGED);
+  if (parsed.version < 1) return fail("damaged", DAMAGED);
   const bytes = base64UrlToBytes(parsed.payload);
   if (!bytes || bytes.length === 0) return fail("damaged", DAMAGED);
   const inflated = await inflate(bytes);
@@ -406,7 +428,8 @@ export async function decodeShareHash(hash: string): Promise<ShareDecodeResult> 
   const row = asRecord(json);
   if (!row || typeof row.v !== "number") return fail("damaged", DAMAGED);
   if (row.v > SCHEMA_VERSION) return fail("newer-schema", NEWER);
-  if (row.v !== SCHEMA_VERSION) return fail("damaged", DAMAGED);
+  if (row.v !== parsed.version) return fail("damaged", DAMAGED);
+  if (row.v < 1) return fail("damaged", DAMAGED);
   const rig = rigFromCompact(json);
   if (!rig) return fail("invalid-rig", INVALID);
   const validation = validateRig(rig);

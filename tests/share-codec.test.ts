@@ -21,12 +21,12 @@ function sampleRig() {
 }
 
 describe("share codec", () => {
-  it("round-trips a version-1 rig and keeps the snapshot figures", async () => {
+  it("round-trips a version-2 rig and keeps the snapshot figures", async () => {
     const rig = sampleRig();
     const encoded = await encodeShareLink(rig, { origin: "https://polebench.example", pathname: "/" });
     expect(encoded.ok).toBe(true);
     if (!encoded.ok) return;
-    expect(encoded.hash.startsWith("#/r/1.")).toBe(true);
+    expect(encoded.hash.startsWith("#/r/2.")).toBe(true);
     expect(encoded.url.length).toBeLessThanOrEqual(SHARE_LINK_MAX_CHARS);
     const decoded = await decodeShareHash(encoded.hash);
     expect(decoded.ok).toBe(true);
@@ -39,6 +39,8 @@ describe("share codec", () => {
     expect(decoded.rig.shot.map((item) => [item.id, item.size, item.weightG, item.positionMm])).toEqual(
       rig.shot.map((item) => [item.id, item.size, item.weightG, item.positionMm]),
     );
+    expect(decoded.rig.schemaVersion).toBe(2);
+    expect(decoded.rig.suggestedShot?.length).toBe(rig.shot.length);
     expect(decoded.rig.createdAt).toBeUndefined();
     expect(decoded.rig.updatedAt).toBeUndefined();
     expect(decoded.rig.notes).toBeUndefined();
@@ -66,8 +68,46 @@ describe("share codec", () => {
     expect(decoded.message).toMatch(/damaged|No rig was opened/);
   });
 
-  it("rejects schema version 2 on a version-1 app", async () => {
-    const decoded = await decodeShareHash("#/r/2.abcd");
+  it("opens a version-1 share link after migrating the rig", async () => {
+    const rig = sampleRig();
+    const compact = { ...compactShareRig(rig, false), v: 1 };
+    delete (compact as { ss?: unknown }).ss;
+    delete (compact as { mo?: unknown }).mo;
+    const encodedJson = new TextEncoder().encode(JSON.stringify(compact));
+    const jsonBytes = new Uint8Array(encodedJson.byteLength);
+    jsonBytes.set(encodedJson);
+    const stream = new Blob([jsonBytes.buffer]).stream().pipeThrough(new CompressionStream("deflate"));
+    const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    const payload = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    const decoded = await decodeShareHash(`#/r/1.${payload}`);
+    expect(decoded.ok).toBe(true);
+    if (!decoded.ok) return;
+    expect(decoded.formatVersion).toBe(1);
+    expect(decoded.rig.schemaVersion).toBe(2);
+    expect(decoded.rig.shot.map((item) => item.positionMm)).toEqual(rig.shot.map((item) => item.positionMm));
+  });
+
+  it("round-trips an edited shot position and the manual override", async () => {
+    const rig = sampleRig();
+    const edited = {
+      ...rig,
+      pattern: "edited" as const,
+      manualOverride: true,
+      shot: rig.shot.map((item, index) => (index === 0 ? { ...item, positionMm: item.positionMm + 12 } : item)),
+    };
+    const decoded = await decodeShareHash(`#/r/${await encodeSharePayload(edited, false)}`);
+    expect(decoded.ok).toBe(true);
+    if (!decoded.ok) return;
+    expect(decoded.rig.manualOverride).toBe(true);
+    expect(decoded.rig.pattern).toBe("edited");
+    expect(decoded.rig.shot[0]?.positionMm).toBeCloseTo((rig.shot[0]?.positionMm ?? 0) + 12, 5);
+    expect(decoded.rig.suggestedShot?.[0]?.positionMm).toBe(rig.shot[0]?.positionMm);
+  });
+
+  it("rejects schema version 3 on a version-2 app", async () => {
+    const decoded = await decodeShareHash("#/r/3.abcd");
     expect(decoded.ok).toBe(false);
     if (decoded.ok) return;
     expect(decoded.error).toBe("newer-schema");
@@ -77,7 +117,7 @@ describe("share codec", () => {
   it("rejects a payload whose inner schema is newer", async () => {
     const rig = sampleRig();
     const compact = compactShareRig(rig, false);
-    const json = JSON.stringify({ ...compact, v: 2 });
+    const json = JSON.stringify({ ...compact, v: 3 });
     const encodedJson = new TextEncoder().encode(json);
     const jsonBytes = new Uint8Array(encodedJson.byteLength);
     jsonBytes.set(encodedJson);
@@ -86,7 +126,7 @@ describe("share codec", () => {
     let binary = "";
     for (const byte of bytes) binary += String.fromCharCode(byte);
     const payload = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-    const decoded = await decodeShareHash(`#/r/1.${payload}`);
+    const decoded = await decodeShareHash(`#/r/2.${payload}`);
     expect(decoded.ok).toBe(false);
     if (decoded.ok) return;
     expect(decoded.error).toBe("newer-schema");
@@ -125,7 +165,7 @@ describe("share codec", () => {
     let binary = "";
     for (const byte of bytes) binary += String.fromCharCode(byte);
     const payload = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-    const decoded = await decodeShareHash(`#/r/1.${payload}`);
+    const decoded = await decodeShareHash(`#/r/2.${payload}`);
     expect(decoded.ok).toBe(false);
     if (decoded.ok) return;
     expect(decoded.error).toBe("invalid-rig");
