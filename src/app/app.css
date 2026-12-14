@@ -209,9 +209,30 @@ h1 {
 .diagram {
   width: 100%;
   height: auto;
-  background: linear-gradient(#eef6f8 0 18%, var(--water) 18% 100%);
+  background: #1a4250;
   border: 1px solid #9bb8c0;
   border-radius: 12px;
+  display: block;
+}
+
+.app.gallery-app {
+  max-width: 72rem;
+}
+
+.gallery-grid {
+  display: grid;
+  gap: 1rem;
+}
+
+.gallery-page h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+@media (min-width: 800px) {
+  .gallery-grid {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 .sticky-actions {

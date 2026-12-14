@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import InputsScreen from "./components/InputsScreen.svelte";
   import ResultScreen from "./components/ResultScreen.svelte";
+  import GalleryScreen from "./components/GalleryScreen.svelte";
   import StartScreen from "./components/StartScreen.svelte";
   import { FIRST_LOAD_OFFLINE, needsFirstConnection } from "./lib/offline";
   import { listSavedRigs, loadSession, saveSession } from "./lib/persist";
@@ -18,6 +19,7 @@
   } from "./lib/session";
   import type { DisplayUnit } from "../engine/index";
 
+  const gallery = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("gallery") === "1";
   let session = $state<BuilderSession>(createSession());
   let saved = $state<SavedRigRecord[]>([]);
   let ready = $state(false);
@@ -70,7 +72,7 @@
   }
 </script>
 
-<div class="app">
+<div class="app" class:gallery-app={gallery}>
   <header class="app-header">
     <div>
       <h1>PoleBench</h1>
@@ -82,7 +84,9 @@
     </div>
   </header>
 
-  {#if !ready}
+  {#if gallery}
+    <GalleryScreen />
+  {:else if !ready}
     <p>Loading the builder…</p>
   {:else if blocked}
     <p class="error">{FIRST_LOAD_OFFLINE}</p>

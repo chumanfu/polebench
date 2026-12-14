@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-The dev server listens on port 5173. Use a phone-sized viewport. Feet and inches are the default display unit. Metres can be toggled.
+The dev server listens on port 5173. Use a phone-sized viewport. Feet and inches are the default display unit. Metres can be toggled. The still-drawing gallery is at `/?gallery=1`.
 
 ```bash
 npm run build
