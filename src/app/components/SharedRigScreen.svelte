@@ -39,18 +39,41 @@
 <section class="card stack">
   <p class="screen-kicker">Shared rig</p>
   <h2>{title}</h2>
-  <p class="banner">Read-only shared rig. You can copy it into a local rig. No account is needed.</p>
-  <p>
-    Float {formatGrams(rig.float.capacityG, 3)}
-    {#if rig.float.rating} · rating {rig.float.rating}{/if}
-  </p>
-  <p>Mainline {rig.mainline.diameterMm} mm</p>
-  <p>Hooklength {formatLength(rig.hooklength.lengthMm, rig.displayUnit)} of {rig.hooklength.line.diameterMm} mm</p>
-  <p>Hook {rig.hook.size}{#if rig.hook.pattern} · {rig.hook.pattern}{/if} · {rig.hook.barb}</p>
-  <p>Depth {formatLength(rig.depthMm, rig.displayUnit)}</p>
-  <p>Pattern {patternLabel(rig.pattern)}</p>
-  <p>Allowance {formatGrams(rig.allowanceG, 3)} · shot budget {formatGrams(budgetFor(rig.float.capacityG, rig.allowanceG), 3)}</p>
-  <p>Shot total {formatGrams(buoyancy.shotTotalG, 3)}</p>
+  <p class="banner">Read-only shared rig. You can copy it into a local rig.</p>
+  <dl class="facts">
+    <div>
+      <dt>Float</dt>
+      <dd>{formatGrams(rig.float.capacityG, 3)}{#if rig.float.rating} · {rig.float.rating}{/if}</dd>
+    </div>
+    <div>
+      <dt>Pattern</dt>
+      <dd>{patternLabel(rig.pattern)}</dd>
+    </div>
+    <div>
+      <dt>Mainline</dt>
+      <dd>{rig.mainline.diameterMm} mm</dd>
+    </div>
+    <div>
+      <dt>Hooklength</dt>
+      <dd>{formatLength(rig.hooklength.lengthMm, rig.displayUnit)} of {rig.hooklength.line.diameterMm} mm</dd>
+    </div>
+    <div>
+      <dt>Hook</dt>
+      <dd>{rig.hook.size}{#if rig.hook.pattern} · {rig.hook.pattern}{/if} · {rig.hook.barb}</dd>
+    </div>
+    <div>
+      <dt>Depth</dt>
+      <dd>{formatLength(rig.depthMm, rig.displayUnit)}</dd>
+    </div>
+    <div>
+      <dt>Shot budget</dt>
+      <dd>{formatGrams(budgetFor(rig.float.capacityG, rig.allowanceG), 3)}</dd>
+    </div>
+    <div>
+      <dt>Shot total</dt>
+      <dd>{formatGrams(buoyancy.shotTotalG, 3)}</dd>
+    </div>
+  </dl>
   <p class={buoyancy.state === "cocked" ? "ok" : "warn"}>
     {formatState(buoyancy.state, buoyancy.gramsShortG, buoyancy.gramsOverG)}
   </p>

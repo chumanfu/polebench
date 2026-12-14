@@ -4,7 +4,6 @@
   import { formatLength, patternLabel } from "../lib/format";
   import { galleryRigs } from "../graphics/gallery-rigs";
   import LogoMark from "./LogoMark.svelte";
-  import Wordmark from "./Wordmark.svelte";
   import RigDiagram from "./RigDiagram.svelte";
 
   let {
@@ -89,10 +88,8 @@
 <section class="hero">
   <div class="hero-copy">
     <div class="hero-mark">
-      <LogoMark size={72} />
-      <Wordmark />
+      <LogoMark size={104} />
     </div>
-    <p class="eyebrow">Pole rigs and shotting</p>
     <h2>Plan the shotting before you sit down.</h2>
     <p class="lede">Describe a still-water pole rig. PoleBench suggests the shot to cock the float, then you adjust it and watch how it sits.</p>
     <div class="hero-actions">
@@ -105,7 +102,7 @@
     {#if canInstall}
       <button type="button" onclick={onInstall}>Install PoleBench</button>
     {:else}
-      <p class="muted">Installing is optional. The builder also works in the browser, and offline after the first load.</p>
+      <p class="muted">Works in the browser, and offline after the first load. No account is needed.</p>
     {/if}
   </div>
   {#if preview}
@@ -132,14 +129,14 @@
       <strong>2</strong>
       <div>
         <h3>Get a suggestion</h3>
-        <p class="muted">Pick bulk plus droppers, bulk only, strung, olivette or locking shot. The app shots that pattern.</p>
+        <p class="muted">Pick bulk plus droppers, bulk only, strung, olivette or locking shot. PoleBench places the shot for that pattern.</p>
       </div>
     </div>
     <div class="how-step">
       <strong>3</strong>
       <div>
         <h3>Adjust and save</h3>
-        <p class="muted">Move shot, watch the still-water presentation, then save or share. No account is needed.</p>
+        <p class="muted">Move shot, watch the still-water presentation, then save or share.</p>
       </div>
     </div>
   </div>
@@ -182,7 +179,7 @@
             <button type="button" onclick={() => onOpen(record)}>Open</button>
             <button type="button" onclick={() => startRename(record)}>Rename</button>
             <button type="button" onclick={() => duplicate(record.id)}>Duplicate</button>
-            <button type="button" onclick={() => { pendingDelete = record.id; renamingId = null; }}>Delete</button>
+            <button class="quiet" type="button" onclick={() => { pendingDelete = record.id; renamingId = null; }}>Delete</button>
           </div>
         {/if}
       </article>

@@ -132,6 +132,12 @@ button.primary:hover:not(:disabled) {
   filter: brightness(1.06);
 }
 
+button.quiet {
+  border-color: var(--line);
+  color: var(--muted);
+  background: transparent;
+}
+
 button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -202,7 +208,7 @@ input[type="checkbox"] {
 .app {
   max-width: 42rem;
   margin: 0 auto;
-  padding: var(--space-4) var(--space-4) 3.5rem;
+  padding: var(--space-4) var(--space-4) 5.5rem;
 }
 
 .app.landing {
@@ -268,7 +274,12 @@ header.app-header {
 }
 
 .wordmark .bench {
-  color: var(--accent);
+  color: var(--water);
+}
+
+.logo-mark {
+  display: block;
+  flex: none;
 }
 
 .brand-sub {
@@ -468,6 +479,10 @@ legend {
   font-size: 1.05rem;
 }
 
+.app:not(.landing) main {
+  padding-bottom: 1.25rem;
+}
+
 .sticky-actions {
   position: sticky;
   bottom: 0;
@@ -546,7 +561,32 @@ legend {
 .hero-mark {
   display: flex;
   align-items: center;
-  gap: 0.9rem;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem 1rem;
+  margin: 0;
+}
+
+.facts div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.facts dt {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.facts dd {
+  margin: 0;
+  font-weight: 650;
 }
 
 .hero .wordmark {

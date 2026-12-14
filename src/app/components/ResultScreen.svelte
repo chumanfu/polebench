@@ -172,18 +172,38 @@
   <section class="card stack">
     <p class="screen-kicker">Result</p>
     <h2>{rig.name || "Suggestion"}</h2>
-    <p>
-      Float {formatGrams(rig.float.capacityG, 3)}
-      {#if rig.float.rating} · rating {rig.float.rating}{/if}
-    </p>
-    <p>Allowance {formatGrams(rig.allowanceG, 3)} · shot budget {formatGrams(budgetFor(rig.float.capacityG, rig.allowanceG), 3)}</p>
-    <p>Pattern {patternLabel(rig.pattern)}</p>
-    <p>Shot total {formatGrams(buoyancy.shotTotalG, 3)} of {formatGrams(budgetFor(rig.float.capacityG, rig.allowanceG), 3)}</p>
-    {#if session.suggestion}
-      <p>Remainder {formatGrams(session.suggestion.remainderG, 3)}</p>
-    {:else}
-      <p>Remainder {formatGrams(Math.max(0, budgetFor(rig.float.capacityG, rig.allowanceG) - buoyancy.shotTotalG), 3)}</p>
-    {/if}
+    <dl class="facts">
+      <div>
+        <dt>Float</dt>
+        <dd>{formatGrams(rig.float.capacityG, 3)}{#if rig.float.rating} · {rig.float.rating}{/if}</dd>
+      </div>
+      <div>
+        <dt>Pattern</dt>
+        <dd>{patternLabel(rig.pattern)}</dd>
+      </div>
+      <div>
+        <dt>Shot budget</dt>
+        <dd>{formatGrams(budgetFor(rig.float.capacityG, rig.allowanceG), 3)}</dd>
+      </div>
+      <div>
+        <dt>Shot total</dt>
+        <dd>{formatGrams(buoyancy.shotTotalG, 3)}</dd>
+      </div>
+      <div>
+        <dt>Remainder</dt>
+        <dd>
+          {#if session.suggestion}
+            {formatGrams(session.suggestion.remainderG, 3)}
+          {:else}
+            {formatGrams(Math.max(0, budgetFor(rig.float.capacityG, rig.allowanceG) - buoyancy.shotTotalG), 3)}
+          {/if}
+        </dd>
+      </div>
+      <div>
+        <dt>Allowance</dt>
+        <dd>{formatGrams(rig.allowanceG, 3)}</dd>
+      </div>
+    </dl>
     <p class={buoyancy.state === "cocked" ? "ok" : "warn"}>
       {formatState(buoyancy.state, buoyancy.gramsShortG, buoyancy.gramsOverG)}
     </p>
@@ -310,7 +330,7 @@
     {/if}
     <div class="row">
       <button type="button" onclick={() => onChange(goToInputs(session))}>Edit inputs</button>
-      <button type="button" onclick={() => onChange(goToStart(session))}>Start screen</button>
+      <button type="button" onclick={() => onChange(goToStart(session))}>Home</button>
     </div>
   </section>
 

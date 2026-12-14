@@ -35,7 +35,7 @@
 <section class="card stack">
   <p class="screen-kicker">Builder</p>
   <h2>Build a rig</h2>
-  <p class="muted">The starter list is a draft for the owner to correct. You can type a figure instead.</p>
+  <p class="muted">Choose a starter item, or type the figure yourself.</p>
 
   <label>
     Float

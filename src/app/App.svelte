@@ -143,10 +143,10 @@
   {/if}
   <header class="app-header">
     <button class="brand" type="button" onclick={() => persist(goToStart(session))} aria-label="PoleBench home">
-      <LogoMark size={40} />
+      <LogoMark size={40} compact />
       <span class="brand-copy">
         <Wordmark compact />
-        <span class="brand-sub">Pole rigs and shotting</span>
+        <span class="brand-sub">Still-water pole rigs</span>
       </span>
     </button>
     <div class="unit-toggle" role="group" aria-label="Display units">
