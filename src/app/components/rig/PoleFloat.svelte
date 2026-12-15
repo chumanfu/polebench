@@ -77,15 +77,14 @@
   />
 
   <path d={bodyPath} fill="url(#body-{uid})" />
+  <!-- Soft body gloss only — no open ring that reads as a bottom eye. -->
   <path
     d="M {-half * 0.35} {bodyTop + metrics.bodyLength * 0.16} C {-half * 0.55} {widestY}, {-half * 0.28} {bodyBottom - metrics.bodyLength * 0.2}, {-half * 0.12} {bodyBottom - 6}"
     fill="none"
     stroke="#d5dde2"
     stroke-width="1.1"
-    opacity="0.35"
+    opacity="0.4"
   />
-
-  <ellipse cx={half * 0.72} cy={bodyBottom - 3} rx="2.4" ry="3.2" fill="none" stroke="#c5ced3" stroke-width="1.1" />
 
   <line
     x1="0"
