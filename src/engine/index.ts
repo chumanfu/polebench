@@ -77,6 +77,7 @@ export {
   snapPositionMm,
   snapStepMm,
   type PlaceProposal,
+  type ShotPlaceLimits,
 } from "./shot-edit.js";
 export { applySuggestion, budgetFor, suggest, type SuggestOptions } from "./suggest.js";
 export {

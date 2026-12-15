@@ -13,7 +13,10 @@
   import { formatLength, shotLabel } from "../lib/format";
   import { placePopupBox } from "../graphics/popup-anchor";
   import {
+    OMITTED_LINE_MESSAGE,
     buildScene,
+    drawnShotCeilingMm,
+    isHiddenByBreak,
     lineStrokePx,
     olivetteRadiiPx,
     positionFromY,
@@ -82,7 +85,12 @@
     ];
   });
   const displayRig = $derived({ ...rig, shot: displayShot });
+  // Freeze the break on the pre-drag rig so the gap cannot jump under the pointer.
   const scene = $derived(buildScene(draggingId ? rig : displayRig, 360));
+  const placementLimits = $derived.by(() => {
+    const maxMm = drawnShotCeilingMm(scene, rig.depthMm);
+    return maxMm < rig.depthMm - 1e-6 ? { maxMm } : {};
+  });
   const hookProfile = $derived(hookShape(rig.hook));
   const buoyancy = $derived(checkBuoyancy(rig.shot, rig.float.capacityG, rig.allowanceG));
   const stemTipY = $derived(scene.floatTop + scene.float.totalLength);
@@ -271,7 +279,13 @@
     event.preventDefault();
     const y = svgY(event);
     if (y === null) return;
-    previewMm = constrainShotPosition(rig, draggingId, positionFromY(scene, rig.depthMm, y), rig.displayUnit);
+    previewMm = constrainShotPosition(
+      rig,
+      draggingId,
+      positionFromY(scene, rig.depthMm, y),
+      rig.displayUnit,
+      placementLimits,
+    );
   }
 
   function finishDrag(event: PointerEvent) {
@@ -323,7 +337,16 @@
       if (!current || !onMove) return;
       const direction = event.key === "ArrowUp" ? 1 : -1;
       const step = rig.displayUnit === "ft-in" ? SNAP_INCH_MM : NUDGE_MM;
-      onMove(shotId, constrainShotPosition(rig, shotId, current.positionMm + direction * step, rig.displayUnit));
+      onMove(
+        shotId,
+        constrainShotPosition(
+          rig,
+          shotId,
+          current.positionMm + direction * step,
+          rig.displayUnit,
+          placementLimits,
+        ),
+      );
       return;
     }
     if ((event.key === "Delete" || event.key === "Backspace") && onRemove) {
@@ -354,7 +377,11 @@
     const y = svgY(event);
     if (y === null) return;
     const raw = positionFromY(scene, rig.depthMm, y);
-    const proposal = proposeNewShotPosition(rig, raw, rig.displayUnit);
+    if (isHiddenByBreak(scene, raw)) {
+      openAdd(raw, event.clientX, event.clientY, OMITTED_LINE_MESSAGE);
+      return;
+    }
+    const proposal = proposeNewShotPosition(rig, raw, rig.displayUnit, placementLimits);
     if (!proposal.ok) {
       openAdd(raw, event.clientX, event.clientY, proposal.message);
       return;

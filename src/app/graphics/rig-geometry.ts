@@ -246,6 +246,10 @@ export function stemBelowWaterMm(rig: Rig, buoyancy: BuoyancyResult): number {
  * shot/hooklength cluster (plus clear water above), and collapse the empty
  * middle into BREAK_GAP_PX. Returns null when there is no empty middle large
  * enough to omit.
+ *
+ * Shot that already sits in the float keep zone does not expand the bottom
+ * cluster — that used to erase the break when a shot was dragged above the gap.
+ * Shot in the would-be omit extends the bottom keep instead of abandoning the break.
  */
 export function chooseCompactBreak(
   rig: Rig,
@@ -253,15 +257,41 @@ export function chooseCompactBreak(
 ): { fromMm: number; toMm: number } | null {
   const depthMm = Math.max(rig.depthMm, 1);
   const topKeepMm = stemBelowWaterMm(rig, buoyancy) + TOP_CLEAR_MM;
-  const bottomKeepMm = Math.min(depthMm - 8, highestOccupiedMm(rig) + BOTTOM_CLEAR_MM);
-  const fromMm = depthMm - topKeepMm;
-  const toMm = Math.max(6, bottomKeepMm);
+  const floatFloorMm = depthMm - topKeepMm;
+  if (floatFloorMm <= 8) return null;
+
+  const lowerOccupied = [
+    rig.hooklength.lengthMm,
+    ...rig.shot.map((shot) => shot.positionMm).filter((mm) => mm < floatFloorMm - 1e-6),
+  ];
+  const highestLower = Math.max(0, ...lowerOccupied);
+  const toMm = Math.max(6, Math.min(floatFloorMm - MIN_OMIT_MM, highestLower + BOTTOM_CLEAR_MM));
+  const fromMm = floatFloorMm;
   if (!(fromMm - toMm >= MIN_OMIT_MM) || fromMm <= toMm) return null;
   if (fromMm >= depthMm - 4) return null;
-  const inGap = (mm: number) => mm < fromMm && mm > toMm;
-  if (rig.shot.some((shot) => inGap(shot.positionMm))) return null;
-  if (inGap(rig.hooklength.lengthMm)) return null;
   return { fromMm, toMm };
+}
+
+/** Highest millimetre (from the hook) that sits on the drawn line below a break. */
+export function drawnShotCeilingMm(
+  scene: Pick<RigScene, "lineBreak">,
+  depthMm: number,
+): number {
+  if (!scene.lineBreak) return depthMm;
+  return scene.lineBreak.toMm;
+}
+
+export const OMITTED_LINE_MESSAGE =
+  "That stretch of line is hidden by the break. Place shot on the drawn line below the break.";
+
+/** True when a position sits in the omitted span or the tiny float keep above it. */
+export function isHiddenByBreak(
+  scene: Pick<RigScene, "lineBreak">,
+  positionMm: number,
+): boolean {
+  const gap = scene.lineBreak;
+  if (!gap) return false;
+  return positionMm > gap.toMm + 1e-6;
 }
 
 export function buildScene(rig: Rig, width = 360): RigScene {

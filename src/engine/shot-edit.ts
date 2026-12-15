@@ -28,18 +28,29 @@ function byPosition(a: ShotItem, b: ShotItem): number {
  * MIN_DRAG_GAP_MM apart. Shot that already share a position may stay together.
  * Two shot may share a position only when the angler placed them together.
  */
+export interface ShotPlaceLimits {
+  /** Optional ceiling in millimetres from the hook (inclusive). */
+  maxMm?: number;
+  /** Optional floor in millimetres from the hook (inclusive). */
+  minMm?: number;
+}
+
 export function constrainShotPosition(
   rig: Rig,
   shotId: string,
   rawMm: number,
   unit: DisplayUnit = rig.displayUnit,
+  limits: ShotPlaceLimits = {},
 ): number {
   const current = rig.shot.find((item) => item.id === shotId);
   const step = snapStepMm(unit);
   const floor = Math.min(Math.max(step, 0.001), rig.depthMm);
   const ceiling = rig.depthMm;
   const snapped = snapPositionMm(rawMm, step);
-  if (!current) return Math.min(ceiling, Math.max(floor, snapped));
+  if (!current) {
+    const bounded = Math.min(ceiling, Math.max(floor, snapped));
+    return clampToLimits(bounded, floor, ceiling, limits);
+  }
 
   const others = rig.shot.filter((item) => item.id !== shotId).sort(byPosition);
   const below = [...others].reverse().find((item) => item.positionMm < current.positionMm - 1e-6);
@@ -49,12 +60,28 @@ export function constrainShotPosition(
   let max = ceiling;
   if (below) min = Math.max(min, below.positionMm + MIN_DRAG_GAP_MM);
   if (above) max = Math.min(max, above.positionMm - MIN_DRAG_GAP_MM);
+  if (limits.minMm !== undefined) min = Math.max(min, limits.minMm);
+  if (limits.maxMm !== undefined) max = Math.min(max, limits.maxMm);
 
   if (min > max) return current.positionMm;
   if (Math.abs(snapped - current.positionMm) < 1e-6) {
-    return Math.min(ceiling, Math.max(floor, current.positionMm));
+    return Math.min(max, Math.max(min, current.positionMm));
   }
   return Math.min(max, Math.max(min, snapped));
+}
+
+function clampToLimits(
+  value: number,
+  floor: number,
+  ceiling: number,
+  limits: ShotPlaceLimits,
+): number {
+  let min = floor;
+  let max = ceiling;
+  if (limits.minMm !== undefined) min = Math.max(min, limits.minMm);
+  if (limits.maxMm !== undefined) max = Math.min(max, limits.maxMm);
+  if (min > max) return Math.min(ceiling, Math.max(floor, value));
+  return Math.min(max, Math.max(min, value));
 }
 
 export function nudgeConstrained(
@@ -62,10 +89,17 @@ export function nudgeConstrained(
   shotId: string,
   direction: -1 | 1,
   unit: DisplayUnit = rig.displayUnit,
+  limits: ShotPlaceLimits = {},
 ): number | null {
   const current = rig.shot.find((item) => item.id === shotId);
   if (!current) return null;
-  return constrainShotPosition(rig, shotId, current.positionMm + direction * snapStepMm(unit), unit);
+  return constrainShotPosition(
+    rig,
+    shotId,
+    current.positionMm + direction * snapStepMm(unit),
+    unit,
+    limits,
+  );
 }
 
 export type PlaceProposal =
@@ -81,6 +115,7 @@ export function proposeNewShotPosition(
   rig: Rig,
   rawMm: number,
   unit: DisplayUnit = rig.displayUnit,
+  limits: ShotPlaceLimits = {},
 ): PlaceProposal {
   if (!Number.isFinite(rawMm)) {
     return { ok: false, message: "That spot is not on the line." };
@@ -95,7 +130,20 @@ export function proposeNewShotPosition(
       message: "Shot must sit between the hook and the float.",
     };
   }
-  const positionMm = Math.min(ceiling, Math.max(floor, snapped));
+  let positionMm = Math.min(ceiling, Math.max(floor, snapped));
+  if (limits.maxMm !== undefined && positionMm > limits.maxMm + 1e-6) {
+    return {
+      ok: false,
+      message: "That stretch of line is hidden by the break. Place shot on the drawn line below the break.",
+    };
+  }
+  if (limits.minMm !== undefined && positionMm < limits.minMm - 1e-6) {
+    return {
+      ok: false,
+      message: "That stretch of line is hidden by the break. Place shot on the drawn line below the break.",
+    };
+  }
+  positionMm = clampToLimits(positionMm, floor, ceiling, limits);
   for (const item of rig.shot) {
     const gap = Math.abs(item.positionMm - positionMm);
     if (gap < 1e-6) continue;

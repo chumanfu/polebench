@@ -4,10 +4,14 @@ import { floatSizeMm, hookOverallMm, olivetteSizeMm, sphereDiameterMm } from "..
 import {
   DRAWING_TOLERANCE,
   buildScene,
+  chooseCompactBreak,
+  drawnShotCeilingMm,
+  isHiddenByBreak,
   positionFromY,
   positionY,
   shotRadiusPx,
 } from "../src/app/graphics/rig-geometry.js";
+import { checkBuoyancy, constrainShotPosition, proposeNewShotPosition } from "../src/engine/index.js";
 import { loadResultView, saveResultView } from "../src/app/lib/result-view.js";
 import { rig } from "./helpers.js";
 
@@ -107,6 +111,67 @@ describe("still drawing scale", () => {
       positionY(scene, sample.depthMm, lower.positionMm) - positionY(scene, sample.depthMm, upper.positionMm);
     within(gapPx, gapMm * scene.pxPerMm);
     within(scene.hookY - scene.joinY, sample.hooklength.lengthMm * scene.pxPerMm);
+  });
+
+  it("keeps a compact break when a shot sits in the float keep zone", () => {
+    const sample = shotRig(feetInchesToMm(12, 0));
+    const scene = buildScene(sample, 360);
+    expect(scene.lineBreak).not.toBeNull();
+    const high = {
+      ...sample,
+      shot: sample.shot.map((item, index) =>
+        index === 0 ? { ...item, positionMm: sample.depthMm - 40 } : item,
+      ),
+    };
+    const next = buildScene(high, 360);
+    expect(next.lineBreak).not.toBeNull();
+    expect(next.height).toBeLessThan(560);
+    expect(next.lineBreak!.gapPx).toBe(scene.lineBreak!.gapPx);
+  });
+
+  it("expands the bottom keep for a mid-line shot without dropping the break", () => {
+    const sample = shotRig(feetInchesToMm(12, 0));
+    const mid = {
+      ...sample,
+      shot: sample.shot.map((item, index) =>
+        index === 0 ? { ...item, positionMm: feetInchesToMm(6, 0) } : item,
+      ),
+    };
+    const next = buildScene(mid, 360);
+    expect(next.lineBreak).not.toBeNull();
+    expect(next.lineBreak!.toMm).toBeGreaterThan(feetInchesToMm(6, 0));
+    expect(next.height).toBeGreaterThan(500);
+    // True-scale island around the mid shot grows the card, but the break remains.
+    expect(next.height).toBeLessThan(1200);
+    expect(next.pxPerMm).toBeGreaterThan(0.35);
+  });
+
+  it("clamps drag and add to the drawn line below the break", () => {
+    const sample = shotRig(feetInchesToMm(12, 0));
+    const scene = buildScene(sample, 360);
+    const ceiling = drawnShotCeilingMm(scene, sample.depthMm);
+    expect(ceiling).toBeLessThan(sample.depthMm);
+    expect(isHiddenByBreak(scene, ceiling + 10)).toBe(true);
+    expect(isHiddenByBreak(scene, ceiling - 10)).toBe(false);
+
+    const dragged = constrainShotPosition(
+      sample,
+      sample.shot[0]!.id,
+      scene.lineBreak!.fromMm + 20,
+      sample.displayUnit,
+      { maxMm: ceiling },
+    );
+    expect(dragged).toBeLessThanOrEqual(ceiling + 1e-6);
+
+    const refused = proposeNewShotPosition(sample, scene.lineBreak!.fromMm - 50, sample.displayUnit, {
+      maxMm: ceiling,
+    });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.message).toMatch(/hidden by the break/i);
+
+    const buoyancy = checkBuoyancy(sample.shot, sample.float.capacityG, sample.allowanceG);
+    const chosen = chooseCompactBreak(sample, buoyancy);
+    expect(chosen).not.toBeNull();
   });
 
   it("fits a short rig at full length without a break", () => {
