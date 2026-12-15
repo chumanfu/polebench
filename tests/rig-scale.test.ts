@@ -74,6 +74,41 @@ describe("still drawing scale", () => {
     expect(restored).toBeCloseTo(inchesToMm(8), 4);
   });
 
+  it("collapses a long omitted span to a fixed gap so height stays compact", () => {
+    const twelve = buildScene(shotRig(feetInchesToMm(12, 0)), 360);
+    const twenty = buildScene(shotRig(feetInchesToMm(20, 0)), 360);
+    expect(twelve.lineBreak).not.toBeNull();
+    expect(twenty.lineBreak).not.toBeNull();
+    expect(twelve.lineBreak!.gapPx).toBe(twenty.lineBreak!.gapPx);
+    expect(twelve.height).toBeLessThan(560);
+    expect(twenty.height).toBeLessThan(560);
+    // Deeper water omits more millimetres but does not grow the card.
+    expect(twenty.lineBreak!.omittedMm).toBeGreaterThan(twelve.lineBreak!.omittedMm);
+    expect(Math.abs(twenty.height - twelve.height)).toBeLessThan(8);
+    const topKeep = twelve.lineBreak!.yTop - twelve.waterY;
+    const bottomKeep = twelve.hookY - twelve.lineBreak!.yBottom;
+    expect(topKeep).toBeLessThan(120);
+    expect(bottomKeep).toBeGreaterThan(80);
+    expect(topKeep + twelve.lineBreak!.gapPx + bottomKeep).toBeCloseTo(twelve.hookY - twelve.waterY, 5);
+  });
+
+  it("keeps shot and hooklength spans true scale around a compact break", () => {
+    const sample = shotRig(feetInchesToMm(12, 0));
+    const scene = buildScene(sample, 360);
+    const gap = scene.lineBreak!;
+    expect(gap).not.toBeNull();
+    for (const shot of sample.shot) {
+      expect(shot.positionMm).toBeLessThanOrEqual(gap.toMm + 1e-6);
+    }
+    const upper = sample.shot[0]!;
+    const lower = sample.shot[3]!;
+    const gapMm = upper.positionMm - lower.positionMm;
+    const gapPx =
+      positionY(scene, sample.depthMm, lower.positionMm) - positionY(scene, sample.depthMm, upper.positionMm);
+    within(gapPx, gapMm * scene.pxPerMm);
+    within(scene.hookY - scene.joinY, sample.hooklength.lengthMm * scene.pxPerMm);
+  });
+
   it("fits a short rig at full length without a break", () => {
     const sample = shotRig(feetInchesToMm(2, 0));
     const scene = buildScene(sample, 360);

@@ -63,10 +63,27 @@ export interface RigScene {
 }
 
 const LABEL_HEIGHT = 18;
-const BREAK_GAP_PX = 30;
-/** Phone card height. A longer true-scale rig uses a break rather than a taller card. */
-/** Ordinary commercial depths stay full length. A longer rig uses a break. */
+/**
+ * Fixed drawn height of an omitted span: slash marks plus the “not drawn” label.
+ * The omitted millimetres themselves do not add height.
+ */
+export const BREAK_GAP_PX = 36;
+/** Clear water kept below the float stem before a break, in millimetres. */
+const TOP_CLEAR_MM = 36;
+/** Clear water kept above the highest shot or join before a break, in millimetres. */
+const BOTTOM_CLEAR_MM = 40;
+/** Smallest omitted span that still earns a break. */
+const MIN_OMIT_MM = 50;
+/**
+ * Hard ceiling when a break is impossible (shot fills the line). Ordinary
+ * commercial depths that fit at a readable scale stay full length under this.
+ */
 export const MAX_SCENE_HEIGHT = 980;
+/**
+ * Comfortable full-length card. A deeper rig that would exceed this at the
+ * readable scale uses a compact break instead of filling MAX_SCENE_HEIGHT.
+ */
+export const PREFERRED_SCENE_HEIGHT = 760;
 const SKY_PX = 86;
 const BED_PX = 58;
 const MIN_BODY_PX = 26;
@@ -94,7 +111,8 @@ const MIN_STROKE_PX = 1.15;
  *   length would be smaller. The line scale is unchanged.
  * - Line stroke and stem width use a 1.15 px floor. True diameters are finer.
  * - When a break is used, every drawn span still uses the same pxPerMm. The
- *   omitted millimetres are the only length the picture does not show.
+ *   omitted millimetres collapse into BREAK_GAP_PX; scene height follows the
+ *   kept float and shot spans, not the full depth.
  */
 export const DRAWING_TOLERANCE = {
   sizePx: 1.5,
@@ -211,25 +229,38 @@ export function positionFromY(
   return gap.fromMm - t * (gap.fromMm - gap.toMm);
 }
 
-function chooseBreak(rig: Rig, depthMm: number, keptMm: number): { fromMm: number; toMm: number } {
-  const omitted = Math.max(0, depthMm - keptMm);
-  const occupied = [
-    0,
-    rig.hooklength.lengthMm,
-    ...rig.shot.map((shot) => shot.positionMm),
-  ];
-  const highest = Math.max(...occupied, rig.hooklength.lengthMm);
-  // Prefer the empty water between the stem and the highest shot or join.
-  const topClear = Math.min(depthMm - 8, highest + 24);
-  const bottomClear = Math.max(highest + 12, depthMm - omitted);
-  if (bottomClear > topClear && depthMm - topClear >= omitted * 0.35) {
-    const fromMm = Math.min(depthMm - 4, Math.max(topClear + omitted, topClear + 8));
-    const toMm = Math.max(highest + 8, fromMm - omitted);
-    if (fromMm - toMm > 4) return { fromMm, toMm };
-  }
-  const mid = depthMm * 0.55;
-  const fromMm = Math.min(depthMm - 6, mid + omitted / 2);
-  const toMm = Math.max(6, fromMm - omitted);
+function highestOccupiedMm(rig: Rig): number {
+  return Math.max(rig.hooklength.lengthMm, 0, ...rig.shot.map((shot) => shot.positionMm));
+}
+
+/** Millimetres of float that hang below the waterline at the current presentation. */
+export function stemBelowWaterMm(rig: Rig, buoyancy: BuoyancyResult): number {
+  const size = floatSizeMm(rig.float);
+  const waterline = presentationWaterline(buoyancy.state, buoyancy, size.bristleLength, size.bodyLength);
+  const total = size.bristleLength + size.bodyLength + size.stemLength;
+  return Math.max(0, total - waterline);
+}
+
+/**
+ * Compact break: keep the float stem (plus a little clear water) and the
+ * shot/hooklength cluster (plus clear water above), and collapse the empty
+ * middle into BREAK_GAP_PX. Returns null when there is no empty middle large
+ * enough to omit.
+ */
+export function chooseCompactBreak(
+  rig: Rig,
+  buoyancy: BuoyancyResult,
+): { fromMm: number; toMm: number } | null {
+  const depthMm = Math.max(rig.depthMm, 1);
+  const topKeepMm = stemBelowWaterMm(rig, buoyancy) + TOP_CLEAR_MM;
+  const bottomKeepMm = Math.min(depthMm - 8, highestOccupiedMm(rig) + BOTTOM_CLEAR_MM);
+  const fromMm = depthMm - topKeepMm;
+  const toMm = Math.max(6, bottomKeepMm);
+  if (!(fromMm - toMm >= MIN_OMIT_MM) || fromMm <= toMm) return null;
+  if (fromMm >= depthMm - 4) return null;
+  const inGap = (mm: number) => mm < fromMm && mm > toMm;
+  if (rig.shot.some((shot) => inGap(shot.positionMm))) return null;
+  if (inGap(rig.hooklength.lengthMm)) return null;
   return { fromMm, toMm };
 }
 
@@ -239,22 +270,22 @@ export function buildScene(rig: Rig, width = 360): RigScene {
   const hookMm = hookOverallMm(rig.hook);
   const hookPx = Math.max(MIN_HOOK_PX, hookMm * readable);
   const availableLine = MAX_SCENE_HEIGHT - SKY_PX - BED_PX - hookPx - 18;
+  const preferredLine = PREFERRED_SCENE_HEIGHT - SKY_PX - BED_PX - hookPx - 18;
   const fit = availableLine / Math.max(rig.depthMm, 1);
+  const depthAtReadable = Math.max(rig.depthMm, 1) * readable;
   const fitsAtReadable = fit + 1e-6 >= readable;
+  const fitsPreferred = depthAtReadable <= preferredLine + 1e-6;
   // A short rig can take the fitting scale, capped so a 6 in depth does not
   // enlarge the float past a phone-readable size. Parts stay in proportion.
-  let pxPerMm = fitsAtReadable ? Math.min(fit, 0.92) : readable;
-  let useBreak = !fitsAtReadable;
+  // A longer rig prefers a compact break over filling the max card with empty water.
+  let pxPerMm = fitsAtReadable && fitsPreferred ? Math.min(fit, 0.92) : readable;
+  let useBreak = !(fitsAtReadable && fitsPreferred);
   let chosen: { fromMm: number; toMm: number } | null = null;
   if (useBreak) {
-    const keptMm = Math.max(80, (availableLine - BREAK_GAP_PX) / pxPerMm);
-    chosen = chooseBreak(rig, rig.depthMm, keptMm);
-    const gapHasShot = rig.shot.some((shot) => shot.positionMm < chosen!.fromMm && shot.positionMm > chosen!.toMm);
-    const gapHasJoin = rig.hooklength.lengthMm < chosen.fromMm && rig.hooklength.lengthMm > chosen.toMm;
-    if (gapHasShot || gapHasJoin || chosen.fromMm - chosen.toMm < 20) {
+    chosen = chooseCompactBreak(rig, buoyancy);
+    if (!chosen) {
       // No empty span can hold the omitted length. Fit the full depth on one smaller scale.
       useBreak = false;
-      chosen = null;
       pxPerMm = Math.min(pxPerMm, fit);
     }
   }
@@ -304,13 +335,21 @@ export function buildScene(rig: Rig, width = 360): RigScene {
     { top: waterY + 8, bottom: hookY - 6, gap: 6 },
   );
 
-  const depthTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => {
-    const positionMm = rig.depthMm * (1 - fraction);
-    return {
-      y: positionY(mapper, rig.depthMm, positionMm),
-      label: fraction === 0 ? "0" : fraction === 1 ? "depth" : "",
-    };
-  });
+  const depthTicks = [0, 0.25, 0.5, 0.75, 1]
+    .map((fraction) => {
+      const positionMm = rig.depthMm * (1 - fraction);
+      return {
+        positionMm,
+        y: positionY(mapper, rig.depthMm, positionMm),
+        label: fraction === 0 ? "0" : fraction === 1 ? "depth" : "",
+      };
+    })
+    .filter((tick) => {
+      if (!lineBreak) return true;
+      // Skip ticks that sit in the omitted span so they do not pile into the gap.
+      return tick.positionMm >= lineBreak.fromMm || tick.positionMm <= lineBreak.toMm;
+    })
+    .map(({ y, label }) => ({ y, label }));
 
   return {
     width,
