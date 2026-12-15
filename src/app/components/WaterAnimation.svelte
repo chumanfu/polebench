@@ -185,10 +185,8 @@
 
     <g id="rig-line-{uid}">
       <path d={pose.linePath} fill="none" stroke="#102027" stroke-width="1.6" stroke-linejoin="round" />
-      {#if pose.labelsVisible}
-        <ellipse cx={pose.join.x} cy={pose.join.y - 3} rx="3.2" ry="4.2" fill="none" stroke="#1c2a30" stroke-width="1.1" />
-        <ellipse cx={pose.join.x} cy={pose.join.y + 3} rx="3.2" ry="4.2" fill="none" stroke="#245246" stroke-width="1.1" />
-      {/if}
+      <ellipse cx={pose.join.x} cy={pose.join.y - 3} rx="3.2" ry="4.2" fill="none" stroke="#1c2a30" stroke-width="1.1" />
+      <ellipse cx={pose.join.x} cy={pose.join.y + 3} rx="3.2" ry="4.2" fill="none" stroke="#245246" stroke-width="1.1" />
     </g>
 
     <g id="rig-shot-{uid}">
@@ -245,22 +243,6 @@
       stroke-linecap="round"
     />
 
-    {#if pose.labelsVisible}
-      <g id="rig-labels-{uid}">
-        {#each scene.labels as label (label.id)}
-          <rect
-            x={scene.lineX + 28}
-            y={label.labelY - label.height / 2}
-            width="148"
-            height={label.height}
-            rx="5"
-            fill="#f7f4ec"
-            stroke="#d5cbb8"
-          />
-          <text x={scene.lineX + 34} y={label.labelY + 4} font-size="11" fill="#1a2428">{label.text}</text>
-        {/each}
-      </g>
-    {/if}
   </svg>
 </section>
 
