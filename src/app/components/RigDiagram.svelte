@@ -667,30 +667,38 @@
           {uid}
         />
       {/if}
-      <text x={scene.lineX + 28} y={scene.hookY + 16} font-size="12" fill="#f7f1e4">Hook {rig.hook.size}</text>
+      {#if popup?.kind === "hook"}
+        <text x={scene.lineX + 28} y={scene.hookY + 16} font-size="12" fill="#f7f1e4">Hook {rig.hook.size}</text>
+      {/if}
     </g>
 
     <g id="rig-labels-{uid}">
       {#each scene.labels as label (label.id)}
-        <g data-label-id={label.id}>
-          <path
-            d={leader(label.anchorY, label.labelY, scene.lineX + 8, scene.lineX + 28)}
-            fill="none"
-            stroke="#f4efe4"
-            stroke-width="1"
-            opacity="0.9"
-          />
-          <rect
-            x={scene.lineX + 28}
-            y={label.labelY - label.height / 2}
-            width="148"
-            height={label.height}
-            rx="5"
-            fill="#f7f4ec"
-            stroke="#d5cbb8"
-          />
-          <text x={scene.lineX + 34} y={label.labelY + 4} font-size="11" fill="#1a2428">{label.text}</text>
-        </g>
+        {@const shotIds = label.shotIds ?? []}
+        {@const show =
+          Boolean(selectedId && shotIds.includes(selectedId)) ||
+          Boolean(draggingId && shotIds.includes(draggingId))}
+        {#if show}
+          <g data-label-id={label.id}>
+            <path
+              d={leader(label.anchorY, label.labelY, scene.lineX + 8, scene.lineX + 28)}
+              fill="none"
+              stroke="#f4efe4"
+              stroke-width="1"
+              opacity="0.9"
+            />
+            <rect
+              x={scene.lineX + 28}
+              y={label.labelY - label.height / 2}
+              width="148"
+              height={label.height}
+              rx="5"
+              fill="#f7f4ec"
+              stroke="#d5cbb8"
+            />
+            <text x={scene.lineX + 34} y={label.labelY + 4} font-size="11" fill="#1a2428">{label.text}</text>
+          </g>
+        {/if}
       {/each}
     </g>
   </svg>
