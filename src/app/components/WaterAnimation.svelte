@@ -210,6 +210,7 @@
         size={rig.hook.size}
         barbed={rig.hook.barb === "barbed"}
         profile={hookProfile}
+        drawScale={scene.hookScale}
         {uid}
       />
     </g>

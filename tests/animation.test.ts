@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { checkBuoyancy } from "../src/engine/index.js";
-import { presentationWaterline } from "../src/app/graphics/rig-geometry.js";
+import {
+  ANIMATION_MIN_HOOK_PX,
+  DRAWING_TOLERANCE,
+  MIN_HOOK_PX,
+  hookDrawScale,
+  presentationWaterline,
+} from "../src/app/graphics/rig-geometry.js";
+import { hookOverallMm } from "../src/app/graphics/real-size.js";
+import { hookExtent, hookShape } from "../src/app/graphics/hook-profile.js";
 import {
   cockDurationMs,
   introAt,
@@ -919,5 +927,38 @@ describe("idle water", () => {
     expect(idleBob(0, 1.7)).toBeCloseTo(idleBob(0, 1.7));
     // The same x at a later phase changes height. The wave is not a shift of x.
     expect(surfaceOffset(80, 0.2, 1.5)).not.toBe(surfaceOffset(80, 0.9, 1.5));
+  });
+});
+
+describe("animation hook size", () => {
+  it("scales the animation hook from millimetres with a floor below the still drawing", () => {
+    expect(ANIMATION_MIN_HOOK_PX).toBeLessThan(MIN_HOOK_PX);
+    expect(DRAWING_TOLERANCE.animationMinHookPx).toBe(ANIMATION_MIN_HOOK_PX);
+
+    for (const size of [12, 16, 18] as const) {
+      const sample = rig({ hook: { source: "manual", size, barb: "barbless", pattern: "wide gape" } });
+      const scene = sceneFor(sample);
+      const hookMm = hookOverallMm(sample.hook);
+      const truePx = hookMm * scene.pxPerMm;
+      const drawnPx = Math.max(ANIMATION_MIN_HOOK_PX, truePx);
+      const extent = hookExtent(hookShape(sample.hook), size);
+      expect(scene.hookScale).toBeCloseTo(drawnPx / extent, 5);
+      expect(scene.hookScale * extent).toBeCloseTo(drawnPx, 5);
+      // Default RigHook drawScale of 1 is the design extent — far too large for the card.
+      expect(scene.hookScale).toBeLessThan(0.55);
+      expect(drawnPx).toBeLessThanOrEqual(MIN_HOOK_PX);
+      const slack = Math.max(DRAWING_TOLERANCE.sizePx, drawnPx * DRAWING_TOLERANCE.sizeRel);
+      if (truePx >= ANIMATION_MIN_HOOK_PX) {
+        expect(Math.abs(drawnPx - truePx)).toBeLessThanOrEqual(slack);
+      } else {
+        expect(drawnPx).toBe(ANIMATION_MIN_HOOK_PX);
+      }
+    }
+    // Above the floor, a size-12 hook draws larger in pixels than a size-18.
+    const pxPerMm = 2;
+    const profile = hookShape({ pattern: "wide gape" });
+    const big = hookDrawScale({ size: 12, pattern: "wide gape" }, pxPerMm, ANIMATION_MIN_HOOK_PX);
+    const small = hookDrawScale({ size: 18, pattern: "wide gape" }, pxPerMm, ANIMATION_MIN_HOOK_PX);
+    expect(big * hookExtent(profile, 12)).toBeGreaterThan(small * hookExtent(profile, 18));
   });
 });

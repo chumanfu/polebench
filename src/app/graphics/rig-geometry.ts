@@ -1,6 +1,7 @@
 import {
   checkBuoyancy,
   type BuoyancyResult,
+  type HookInput,
   type PresentationState,
   type Rig,
 } from "../../engine/index.js";
@@ -69,7 +70,14 @@ export const MAX_SCENE_HEIGHT = 980;
 const SKY_PX = 86;
 const BED_PX = 58;
 const MIN_BODY_PX = 26;
-const MIN_HOOK_PX = 16;
+/** Still-drawing floor so a fine hook stays readable on the card. */
+export const MIN_HOOK_PX = 16;
+/**
+ * Animation floor. True millimetre length × pxPerMm is often under 16 px;
+ * the still floor would make the hook look oversized next to true-scale shot.
+ * 8 px still reads as a hook with point detail on a phone-width SVG.
+ */
+export const ANIMATION_MIN_HOOK_PX = 8;
 const MIN_SHOT_DIAMETER_PX = 6.4;
 const MIN_STROKE_PX = 1.15;
 
@@ -93,7 +101,24 @@ export const DRAWING_TOLERANCE = {
   sizeRel: 0.04,
   minShotDiameterPx: MIN_SHOT_DIAMETER_PX,
   minStrokePx: MIN_STROKE_PX,
+  minHookPx: MIN_HOOK_PX,
+  animationMinHookPx: ANIMATION_MIN_HOOK_PX,
 } as const;
+
+/**
+ * Scale so RigHook's design extent matches millimetre length × pxPerMm,
+ * raised to `minPx` when the true size would be too small to read.
+ */
+export function hookDrawScale(
+  hook: Pick<HookInput, "size" | "libraryId" | "pattern">,
+  pxPerMm: number,
+  minPx: number = MIN_HOOK_PX,
+): number {
+  const hookMm = hookOverallMm(hook);
+  const hookDraw = Math.max(minPx, hookMm * Math.max(pxPerMm, 0));
+  const baseExtent = hookExtent(hookShape(hook), hook.size);
+  return hookDraw / Math.max(baseExtent, 1);
+}
 
 export function presentationWaterline(
   state: PresentationState,
@@ -259,8 +284,7 @@ export function buildScene(rig: Rig, width = 360): RigScene {
   const fullLength = lineBreak === null;
 
   const hookDraw = Math.max(MIN_HOOK_PX, hookMm * pxPerMm);
-  const baseExtent = hookExtent(hookShape(rig.hook), rig.hook.size);
-  const hookScale = hookDraw / Math.max(baseExtent, 1);
+  const hookScale = hookDrawScale(rig.hook, pxPerMm, MIN_HOOK_PX);
   const bedY = hookY + hookDraw + 16;
   const height = Math.max(bedY + BED_PX, waterY + 180);
   const lineX = width * 0.4;
