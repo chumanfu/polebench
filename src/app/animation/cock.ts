@@ -176,12 +176,21 @@ export function cockTiming(input: {
   plan: FallPlan;
   cockMs: number;
   pxPerMm: number;
+  /**
+   * Absolute fall time to the lead weight's settle, when the segment plan
+   * already computed it. Prefer this over a share of cockMs so the float
+   * still cocks when the bulk arrives, even if the hooklength keeps falling.
+   */
+  bulkSettleMs?: number;
 }): CockTiming {
   const lead = leadShot(input.shot, input.pattern);
   const reach = lead ? bulkReach(input.depthMm, lead.positionMm) : 0.45;
   const dip = lead ? dipPx(input.pxPerMm, reach) : dipPx(input.pxPerMm, 0.35);
-  const share = Math.min(0.96, Math.max(0.42, leadSettleShare(input.plan, lead)));
-  const tautMs = LAID_MS + input.cockMs * share;
+  const fallToTaut =
+    input.bulkSettleMs !== undefined
+      ? Math.max(720, input.bulkSettleMs * 0.97)
+      : input.cockMs * Math.min(0.96, Math.max(0.42, leadSettleShare(input.plan, lead)));
+  const tautMs = LAID_MS + fallToTaut;
   return {
     tautMs,
     reboundMs: reboundMs(dip),

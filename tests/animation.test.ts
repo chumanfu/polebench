@@ -26,7 +26,18 @@ import {
   SLACK_TILT_MAX,
   SLACK_TILT_MIN,
 } from "../src/app/animation/cock.js";
-import { cockMsFor, cockTimingFor, poseAt, sceneFor } from "../src/app/animation/pose.js";
+import { cockMsFor, cockTimingFor, introDurationFor, poseAt, sceneFor, segmentPlanFor } from "../src/app/animation/pose.js";
+import {
+  angularDampingK,
+  hookSwingProgress,
+  lineDragArea,
+  planSegments,
+  segmentProgress,
+  shotDragArea,
+  shotSwingProgress,
+  terminalVelocity,
+  HOOK_MASS_G,
+} from "../src/app/animation/segments.js";
 import { maxChordDeviation, pathBetween, samplePath, sagBetween } from "../src/app/animation/curve.js";
 import { hookProgress, planFall, settleShare, shotProgress, motionFor, sinkSpeed } from "../src/app/animation/fall.js";
 import { fallContext } from "../src/app/animation/pose.js";
@@ -37,13 +48,12 @@ import { rig } from "./helpers.js";
 
 function settledPose(sample = rig()) {
   const scene = sceneFor(sample);
-  const band = sample.depthMm > 1828.8 ? "deep" : sample.depthMm < 914.4 ? "shallow" : "deck";
   return {
     scene,
     pose: poseAt({
       rig: sample,
       scene,
-      elapsedMs: introDurationMs(band, cockMsFor(sample)),
+      elapsedMs: introDurationFor(sample),
       reducedMotion: false,
       playing: false,
       waterPhase: 0,
@@ -497,26 +507,35 @@ describe("weight and curve", () => {
       ],
     });
     expect(cockMsFor(heavy)).toBeLessThan(cockMsFor(light));
+    expect(segmentPlanFor(heavy).bulkSettleMs).toBeLessThan(segmentPlanFor(light).bulkSettleMs);
     const heavyPlan = planFall(heavy.shot, heavy.depthMm, heavy.pattern, fallContext(heavy));
     const lightPlan = planFall(light.shot, light.depthMm, light.pattern, fallContext(light));
     expect(heavyPlan.durationScale).toBeLessThan(lightPlan.durationScale);
   });
 
-  it("takes longer on a deeper string and a longer hooklength", () => {
+  it("takes longer on a deeper string, and a longer hooklength takes longer to hang vertical", () => {
     const shot = [
       { id: "b1", size: "No. 6" as const, weightG: 0.1, positionMm: 280, group: "bulk" as const },
       { id: "d1", size: "No. 10" as const, weightG: 0.04, positionMm: 140, group: "dropper" as const },
     ];
     const shallow = rig({ depthMm: 700, shot });
     const deep = rig({ depthMm: 2100, shot });
-    const longHook = rig({
+    const longFree = rig({
       depthMm: 1371.6,
-      shot,
-      hooklength: { lengthMm: 254, line: { source: "manual", diameterMm: 0.14 } },
+      shot: [
+        { id: "b1", size: "No. 6", weightG: 0.1, positionMm: 520, group: "bulk" },
+        { id: "d1", size: "No. 10", weightG: 0.04, positionMm: 420, group: "dropper" },
+      ],
     });
-    const shortHook = rig({ depthMm: 1371.6, shot });
+    const shortFree = rig({
+      depthMm: 1371.6,
+      shot: [
+        { id: "b1", size: "No. 6", weightG: 0.1, positionMm: 200, group: "bulk" },
+        { id: "d1", size: "No. 10", weightG: 0.04, positionMm: 60, group: "dropper" },
+      ],
+    });
     expect(cockMsFor(deep)).toBeGreaterThan(cockMsFor(shallow));
-    expect(cockMsFor(longHook)).toBeGreaterThan(cockMsFor(shortHook));
+    expect(segmentPlanFor(longFree).hookSettleMs).toBeGreaterThan(segmentPlanFor(shortFree).hookSettleMs);
   });
 
   it("draws a curve between shot while the line is falling", () => {
@@ -553,7 +572,7 @@ describe("weight and curve", () => {
     const b = pose.shots[1]!;
     const sag = maxChordDeviation(pathBetween(samples, a, b), a, b);
     expect(sag).toBeGreaterThan(0.6);
-    expect(sag).toBeLessThan(5);
+    expect(sag).toBeLessThan(5.5);
   });
 
   it("bows a slack span away from the straight chord", () => {
@@ -562,6 +581,164 @@ describe("weight and curve", () => {
     const belly = sagBetween(a, b, 8, 5);
     expect(belly.length).toBe(4);
     expect(maxChordDeviation(belly, a, b)).toBeGreaterThan(6);
+  });
+});
+
+describe("segment settle", () => {
+  const depth = 1371.6;
+  const bulkDroppers = [
+    { id: "b1", size: "No. 6" as const, weightG: 0.1, positionMm: 310, group: "bulk" as const },
+    { id: "b2", size: "No. 6" as const, weightG: 0.1, positionMm: 302, group: "bulk" as const },
+    { id: "b3", size: "No. 4" as const, weightG: 0.2, positionMm: 294, group: "bulk" as const },
+    { id: "d1", size: "No. 10" as const, weightG: 0.04, positionMm: 180, group: "dropper" as const },
+    { id: "d2", size: "No. 10" as const, weightG: 0.04, positionMm: 120, group: "dropper" as const },
+  ];
+  const bulkOnly = [
+    { id: "b1", size: "No. 6" as const, weightG: 0.1, positionMm: 300, group: "bulk" as const },
+    { id: "b2", size: "No. 6" as const, weightG: 0.1, positionMm: 288, group: "bulk" as const },
+    { id: "b3", size: "No. 6" as const, weightG: 0.1, positionMm: 276, group: "bulk" as const },
+  ];
+
+  it("gives the bulk a faster terminal speed than a dropper or a bare hooklength", () => {
+    const bulkSpeed = terminalVelocity(0.3, shotDragArea(0.3, "bulk"));
+    const dropSpeed = terminalVelocity(0.04, shotDragArea(0.04, "dropper"));
+    const hookSpeed = terminalVelocity(HOOK_MASS_G, shotDragArea(HOOK_MASS_G, "dropper") * 4);
+    expect(dropSpeed / bulkSpeed).toBeGreaterThan(0.35);
+    expect(dropSpeed / bulkSpeed).toBeLessThan(0.55);
+    expect(hookSpeed / bulkSpeed).toBeGreaterThan(0.12);
+    expect(hookSpeed / bulkSpeed).toBeLessThan(0.3);
+  });
+
+  it("settles the bulk first, then droppers, then the unshotted hooklength", () => {
+    const sample = rig({ depthMm: depth, pattern: "bulk-plus-droppers", shot: bulkDroppers });
+    const plan = segmentPlanFor(sample);
+    const bulk = plan.shots.find((shot) => shot.id === "b1")!;
+    const drop = plan.shots.find((shot) => shot.id === "d2")!;
+    expect(plan.bulkSettleMs).toBeGreaterThanOrEqual(780);
+    expect(plan.bulkSettleMs).toBeLessThanOrEqual(1250);
+    expect(drop.settleMs).toBeGreaterThanOrEqual(1750);
+    expect(drop.settleMs).toBeLessThanOrEqual(2550);
+    expect(plan.hookSettleMs).toBeGreaterThan(drop.settleMs);
+    expect(plan.hookSettleMs).toBeGreaterThanOrEqual(3400);
+    expect(plan.hookSettleMs).toBeLessThanOrEqual(4800);
+    expect(plan.hasUnshottedHooklength).toBe(true);
+    expect(bulk.settleMs).toBeLessThan(drop.settleMs);
+    expect(plan.hookSettleMs).toBeGreaterThan(plan.bulkSettleMs + 2000);
+  });
+
+  it("keeps the hooklength angled after the float has cocked", () => {
+    const sample = rig({ depthMm: depth, pattern: "bulk-plus-droppers", shot: bulkDroppers });
+    const plan = segmentPlanFor(sample);
+    const scene = sceneFor(sample);
+    const cockEnd = 700 + plan.bulkSettleMs;
+    const midHook = poseAt({
+      rig: sample,
+      scene,
+      elapsedMs: cockEnd + 200,
+      reducedMotion: false,
+      playing: false,
+      waterPhase: 0,
+    });
+    expect(midHook.phase === "settling" || midHook.phase === "settled").toBe(true);
+    expect(Math.abs(midHook.rotationDeg)).toBeLessThan(8);
+    expect(midHook.hook.x).toBeGreaterThan(midHook.shots[midHook.shots.length - 1]!.x + 18);
+    expect(hookSwingProgress(plan, plan.bulkSettleMs + 200)).toBeLessThan(0.45);
+    expect(shotSwingProgress(plan, "b1", plan.bulkSettleMs + 200)).toBeGreaterThan(0.95);
+
+    const later = poseAt({
+      rig: sample,
+      scene,
+      elapsedMs: 700 + 2500,
+      reducedMotion: false,
+      playing: false,
+      waterPhase: 0,
+    });
+    expect(later.hook.x).toBeGreaterThan(scene.lineX + 10);
+    expect(hookSwingProgress(plan, 2500)).toBeLessThan(0.92);
+  });
+
+  it("damps the mainline harder than the free hooklength", () => {
+    const above = angularDampingK(0.35, shotDragArea(0.3, "bulk"));
+    const free = angularDampingK(HOOK_MASS_G, lineDragArea(200, 0.14) + shotDragArea(HOOK_MASS_G, "dropper"));
+    expect(above).toBeGreaterThan(2.8);
+    expect(above).toBeLessThanOrEqual(4.2);
+    expect(free).toBeGreaterThanOrEqual(0.65);
+    expect(free).toBeLessThanOrEqual(0.95);
+    expect(above).toBeGreaterThan(free * 2.5);
+  });
+
+  it("still finishes a bulk-only rig, and skips the long billow when shot sit on the hook", () => {
+    const only = rig({ depthMm: depth, pattern: "bulk-only", shot: bulkOnly });
+    const onlyPlan = segmentPlanFor(only);
+    expect(onlyPlan.bulkSettleMs).toBeLessThanOrEqual(1250);
+    expect(onlyPlan.hookSettleMs).toBeGreaterThan(onlyPlan.bulkSettleMs);
+    expect(onlyPlan.hasUnshottedHooklength).toBe(true);
+
+    const onHook = rig({
+      depthMm: depth,
+      pattern: "bulk-only",
+      shot: [{ id: "b1", size: "No. 6", weightG: 0.2, positionMm: 18, group: "bulk" }],
+      hooklength: { lengthMm: 25.4, line: { source: "manual", diameterMm: 0.14 } },
+    });
+    const tight = segmentPlanFor(onHook);
+    expect(tight.hasUnshottedHooklength).toBe(false);
+    expect(tight.hookSettleMs).toBeLessThan(1600);
+  });
+
+  it("reaches the settled pose only after the hooklength has finished, while Cocked follows the bulk", () => {
+    const sample = rig({ depthMm: depth, pattern: "bulk-plus-droppers", shot: bulkDroppers });
+    const plan = segmentPlanFor(sample);
+    const scene = sceneFor(sample);
+    const afterBulk = poseAt({
+      rig: sample,
+      scene,
+      elapsedMs: 700 + plan.bulkSettleMs + 900,
+      reducedMotion: false,
+      playing: false,
+      waterPhase: 0,
+    });
+    expect(afterBulk.phase).toBe("settled");
+    expect(afterBulk.rotationDeg).toBe(0);
+    expect(afterBulk.hook.x).toBeGreaterThan(scene.lineX + 4);
+
+    const end = settledPose(sample);
+    expect(end.pose.hook.x).toBeCloseTo(scene.lineX, 5);
+    expect(segmentProgress(plan.hookSettleMs, plan.hookSettleMs)).toBeGreaterThanOrEqual(0.98);
+    expect(introDurationFor(sample)).toBeGreaterThan(700 + plan.hookSettleMs - 1);
+  });
+
+  it("plans strung and olivette falls without a shared global clock", () => {
+    const strung = planSegments(
+      [
+        { id: "s1", size: "No. 8", weightG: 0.06, positionMm: 240, group: "strung" },
+        { id: "s2", size: "No. 8", weightG: 0.06, positionMm: 160, group: "strung" },
+        { id: "s3", size: "No. 8", weightG: 0.06, positionMm: 90, group: "strung" },
+      ],
+      {
+        depthMm: depth,
+        pattern: "strung",
+        mainlineMm: 0.16,
+        hooklengthMm: 101.6,
+        hooklengthLineMm: 0.14,
+        allowanceG: 0.02,
+      },
+    );
+    expect(strung.shots[0]!.settleMs).toBeLessThan(strung.shots[2]!.settleMs);
+    expect(strung.hookSettleMs).toBeGreaterThan(strung.shots[2]!.settleMs);
+
+    const olive = planSegments(
+      [{ id: "olive", weightG: 0.3, positionMm: 280, group: "olivette", olivetteMarkingG: 0.3 }],
+      {
+        depthMm: depth,
+        pattern: "olivette",
+        mainlineMm: 0.16,
+        hooklengthMm: 101.6,
+        hooklengthLineMm: 0.14,
+        allowanceG: 0.02,
+      },
+    );
+    expect(olive.bulkSettleMs).toBeLessThanOrEqual(1250);
+    expect(olive.hookSettleMs).toBeGreaterThan(olive.bulkSettleMs + 1800);
   });
 });
 

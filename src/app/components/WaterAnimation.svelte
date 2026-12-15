@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { checkBuoyancy, type Rig } from "../../engine/index";
-  import { bandForDepth, introDurationMs } from "../animation/motion";
-  import { cockMsFor, floatTransform, poseAt, sceneFor, type AnimationPose } from "../animation/pose";
+  import { bandForDepth } from "../animation/motion";
+  import { floatTransform, introDurationFor, poseAt, sceneFor, type AnimationPose } from "../animation/pose";
   import { surfacePath } from "../animation/water";
   import { hookShape } from "../graphics/hook-profile";
   import { formatLength, formatState } from "../lib/format";
@@ -19,7 +19,7 @@
   const hookProfile = $derived(hookShape(rig.hook));
   const buoyancy = $derived(checkBuoyancy(rig.shot, rig.float.capacityG, rig.allowanceG));
   const band = $derived(bandForDepth(rig.depthMm));
-  const introMs = $derived(introDurationMs(band, cockMsFor(rig)));
+  const introMs = $derived(introDurationFor(rig));
 
   let reducedMotion = $state(false);
   let playing = $state(true);
@@ -40,8 +40,8 @@
 
   const caption = $derived.by(() => {
     if (pose.phase === "laid") return "Laid on the water. The float is not upright yet.";
-    if (pose.phase === "cocking") return "Cocking. The bulk swings down, and the float stays tilted until the line pulls taut.";
-    if (pose.phase === "settling") return "The line has pulled taut. The float dips, then settles.";
+    if (pose.phase === "cocking") return "Cocking. The bulk swings down first; lighter shot and the hooklength follow.";
+    if (pose.phase === "settling") return "The bulk has pulled taut. The float dips while the hooklength still flutters.";
     return formatState(buoyancy.state, buoyancy.gramsShortG, buoyancy.gramsOverG);
   });
 
@@ -70,7 +70,7 @@
     const sync = () => {
       reducedMotion = media.matches;
       if (reducedMotion) {
-        elapsedMs = introDurationMs(bandForDepth(rig.depthMm), cockMsFor(rig));
+        elapsedMs = introDurationFor(rig);
         playing = false;
       }
     };
