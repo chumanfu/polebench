@@ -67,3 +67,44 @@ export function nudgeConstrained(
   if (!current) return null;
   return constrainShotPosition(rig, shotId, current.positionMm + direction * snapStepMm(unit), unit);
 }
+
+export type PlaceProposal =
+  | { ok: true; positionMm: number }
+  | { ok: false; message: string };
+
+/**
+ * Snap a clicked empty-line position for a new shot.
+ * Same snap and line limits as drag. A stack on an existing shot is allowed;
+ * a near miss inside the neighbour gap is refused.
+ */
+export function proposeNewShotPosition(
+  rig: Rig,
+  rawMm: number,
+  unit: DisplayUnit = rig.displayUnit,
+): PlaceProposal {
+  if (!Number.isFinite(rawMm)) {
+    return { ok: false, message: "That spot is not on the line." };
+  }
+  const step = snapStepMm(unit);
+  const floor = Math.min(Math.max(step, 0.001), rig.depthMm);
+  const ceiling = rig.depthMm;
+  const snapped = snapPositionMm(rawMm, step);
+  if (snapped < floor - 1e-6 || snapped > ceiling + 1e-6) {
+    return {
+      ok: false,
+      message: "Shot must sit between the hook and the float.",
+    };
+  }
+  const positionMm = Math.min(ceiling, Math.max(floor, snapped));
+  for (const item of rig.shot) {
+    const gap = Math.abs(item.positionMm - positionMm);
+    if (gap < 1e-6) continue;
+    if (gap < MIN_DRAG_GAP_MM) {
+      return {
+        ok: false,
+        message: "That spot is too close to another shot. Pick another place or drag the shot that is already there.",
+      };
+    }
+  }
+  return { ok: true, positionMm };
+}

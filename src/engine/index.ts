@@ -73,8 +73,10 @@ export {
   MIN_DRAG_GAP_MM,
   constrainShotPosition,
   nudgeConstrained,
+  proposeNewShotPosition,
   snapPositionMm,
   snapStepMm,
+  type PlaceProposal,
 } from "./shot-edit.js";
 export { applySuggestion, budgetFor, suggest, type SuggestOptions } from "./suggest.js";
 export {
@@ -82,6 +84,7 @@ export {
   buoyancyOf,
   changeCapacity,
   changeDepth,
+  changeHook,
   changeHooklength,
   changeMainlineDiameter,
   changeShotSize,

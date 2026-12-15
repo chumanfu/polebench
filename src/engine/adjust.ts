@@ -186,6 +186,23 @@ export function changeMainlineDiameter(rig: Rig, diameterMm: number): Adjustment
   };
 }
 
+export function changeHook(rig: Rig, hook: Rig["hook"]): AdjustmentResult {
+  if (!(hook.size > 0) || !Number.isFinite(hook.size)) {
+    return fail(rig, "hook.size", "Hook size must be a UK size number.");
+  }
+  const next: Rig = {
+    ...rig,
+    hook: { ...hook },
+  };
+  // Hook pattern and size do not change the shot maths. Keep the current shot.
+  return {
+    ok: true,
+    rig: next,
+    buoyancy: checkBuoyancy(next.shot, next.float.capacityG, next.allowanceG),
+    errors: [],
+  };
+}
+
 export function restoreSuggestedPlacement(rig: Rig, options?: SuggestOptions): AdjustmentResult {
   const stored = rig.suggestedShot ?? [];
   if (stored.length > 0) {
