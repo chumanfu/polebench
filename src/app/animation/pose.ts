@@ -1,5 +1,12 @@
 import type { Rig, ShotItem } from "../../engine/index.js";
-import { buildScene, positionY, type FloatMetrics, type RigScene } from "../graphics/rig-geometry.js";
+import {
+  ANIMATION_MIN_HOOK_PX,
+  buildScene,
+  hookDrawScale,
+  positionY,
+  type FloatMetrics,
+  type RigScene,
+} from "../graphics/rig-geometry.js";
 import {
   bulkReach,
   cockDelayScale,
@@ -114,12 +121,16 @@ export function sceneFor(rig: Rig): RigScene {
   const readableBody = 40;
   const scale = Math.max(ANIMATION_FLOAT_SCALE, readableBody / Math.max(base.float.bodyLength, 1));
   const float = scaleFloat(base.float, Math.min(scale, 1.15));
+  // Hook uses the same pxPerMm as shot and line. The still drawing's 16 px floor
+  // would look oversized here, so the animation floor is lower.
+  const hookScale = hookDrawScale(rig.hook, base.pxPerMm, ANIMATION_MIN_HOOK_PX);
   return {
     ...base,
     // Leave more of the card for the trailing line.
     lineX: base.width * 0.34,
     float,
     floatTop: base.waterY - float.waterlineFromTip,
+    hookScale,
   };
 }
 
