@@ -2,6 +2,7 @@ import {
   addShot,
   applySuggestion,
   buoyancyOf,
+  changeHook,
   changeHooklength,
   changeShotSize,
   cloneRigRecord,
@@ -9,12 +10,14 @@ import {
   migrateRig,
   moveShot,
   nudgeConstrained,
+  proposeNewShotPosition,
   removeShot,
   restoreSuggestedPlacement,
   suggest,
   type AdjustmentResult,
   type BuoyancyResult,
   type DisplayUnit,
+  type HookInput,
   type Rig,
   type ShotSize,
   type SuggestionResult,
@@ -68,6 +71,25 @@ function cloneRig(rig: Rig): Rig {
 
 function withMessage(session: BuilderSession, message: string | null): BuilderSession {
   return { ...session, message };
+}
+
+function stampResultRig(base: Rig, previous: Rig, form: RigForm): Rig {
+  const name = form.name || previous.name;
+  const notes =
+    form.bait || form.venue
+      ? {
+          ...(form.bait ? { bait: form.bait } : {}),
+          ...(form.venue ? { venue: form.venue } : {}),
+        }
+      : undefined;
+  return {
+    ...base,
+    ...(previous.createdAt ? { createdAt: previous.createdAt } : {}),
+    updatedAt: new Date().toISOString(),
+    displayUnit: form.displayUnit,
+    ...(name ? { name } : {}),
+    ...(notes ? { notes } : {}),
+  };
 }
 
 export function startNewRig(session: BuilderSession): BuilderSession {
@@ -154,9 +176,137 @@ export function addShotToRig(
   session: BuilderSession,
   size: ShotSize,
   positionMm: number,
+  count = 1,
 ): BuilderSession {
   if (!session.rig) return withMessage(session, "There is no rig to adjust.");
-  return applyAdjustment(session, addShot(session.rig, size, positionMm, "dropper", suggestOptionsFor(session.form)));
+  const place = proposeNewShotPosition(session.rig, positionMm, session.rig.displayUnit);
+  if (!place.ok) return withMessage(session, place.message);
+  const n = Math.max(1, Math.min(6, Math.floor(count)));
+  let next = session;
+  for (let i = 0; i < n; i += 1) {
+    if (!next.rig) return next;
+    next = applyAdjustment(
+      next,
+      addShot(next.rig, size, place.positionMm, "dropper", suggestOptionsFor(next.form)),
+    );
+    if (next.message) return next;
+  }
+  return next;
+}
+
+export function changeHookOnRig(session: BuilderSession, hook: HookInput): BuilderSession {
+  if (!session.rig) return withMessage(session, "There is no rig to adjust.");
+  return applyAdjustment(session, changeHook(session.rig, hook));
+}
+
+/**
+ * Apply builder inputs on the result page.
+ *
+ * Manual overrides keep the angler's shot when each piece still fits on the
+ * new depth. If none fit, or the pattern choice changed and the override is
+ * off, the engine suggests again and the message says so.
+ */
+export function applyResultForm(session: BuilderSession, form: RigForm): BuilderSession {
+  if (!session.rig) return withMessage(session, "There is no rig to adjust.");
+  const parsed = parseForm(form);
+  if (!parsed.ok || !parsed.rig) {
+    return {
+      ...session,
+      form,
+      message: parsed.errors[0]?.message ?? "Those inputs are not ready.",
+    };
+  }
+  const previous = cloneRig(session.rig);
+  const base = parsed.rig;
+  const keepEdits = Boolean(session.rig.manualOverride || session.rig.pattern === "edited");
+  const patternChanged =
+    (session.rig.suggestedPattern ?? (session.rig.pattern === "edited" ? null : session.rig.pattern)) !==
+    form.pattern;
+
+  if (keepEdits && !patternChanged) {
+    const kept = session.rig.shot
+      .map((item) => {
+        if (item.positionMm <= base.depthMm + 1e-6 && item.positionMm > 0) {
+          return { ...item, positionMm: Math.min(item.positionMm, base.depthMm) };
+        }
+        return null;
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+
+    if (kept.length === 0) {
+      const suggestion = suggest(base, suggestOptionsFor(form));
+      if (!suggestion.ok) {
+        return {
+          ...session,
+          form,
+          message: suggestion.errors[0]?.message ?? "Shot could not be suggested for the new inputs.",
+        };
+      }
+      const stamped = stampResultRig(applySuggestion(base, suggestion), previous, form);
+      return {
+        ...session,
+        form,
+        rig: stamped,
+        suggestion,
+        buoyancy: buoyancyOf(stamped),
+        undoStack: [...session.undoStack, previous],
+        redoStack: [],
+        message: "Your shot no longer fitted the depth. A new suggestion was built.",
+        confirmSuggestAgain: false,
+      };
+    }
+
+    const next = stampResultRig(
+      {
+        ...base,
+        shot: kept.map((item) => ({ ...item })),
+        suggestedShot: (previous.suggestedShot ?? []).map((item) => ({ ...item })),
+        ...(previous.suggestedPattern || base.suggestedPattern
+          ? { suggestedPattern: previous.suggestedPattern ?? base.suggestedPattern }
+          : {}),
+        pattern: "edited",
+        manualOverride: true,
+        allowanceG: previous.allowanceG,
+      },
+      previous,
+      form,
+    );
+    const dropped = previous.shot.length - kept.length;
+    return {
+      ...session,
+      form,
+      rig: next,
+      buoyancy: buoyancyOf(next),
+      undoStack: [...session.undoStack, previous],
+      redoStack: [],
+      message:
+        dropped > 0
+          ? "Some shot sat above the new depth and was removed. The rest of your override stays."
+          : null,
+      confirmSuggestAgain: false,
+    };
+  }
+
+  const suggestion = suggest(base, suggestOptionsFor(form));
+  if (!suggestion.ok) {
+    return {
+      ...session,
+      form,
+      message: suggestion.errors[0]?.message ?? "Shot could not be suggested for the new inputs.",
+    };
+  }
+  const stamped = stampResultRig(applySuggestion(base, suggestion), previous, form);
+  return {
+    ...session,
+    form,
+    rig: stamped,
+    suggestion,
+    buoyancy: buoyancyOf(stamped),
+    undoStack: [...session.undoStack, previous],
+    redoStack: [],
+    message: keepEdits ? "The pattern changed, so a new suggestion replaced your override." : null,
+    confirmSuggestAgain: false,
+  };
 }
 
 export function removeShotFromRig(session: BuilderSession, shotId: string): BuilderSession {

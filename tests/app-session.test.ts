@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { emptyForm } from "../src/app/lib/form.js";
 import {
   addShotToRig,
+  applyResultForm,
   confirmSuggestAgain,
   applyRenamedSave,
   createSession,
@@ -81,7 +82,7 @@ describe("builder session", () => {
     const startPosition = session.rig!.shot[0]!.positionMm;
     const outside = addShotToRig(session, "No. 10", session.rig!.depthMm + 10);
     expect(outside.rig?.shot.length).toBe(session.rig?.shot.length);
-    expect(outside.message).toMatch(/outside the line/);
+    expect(outside.message).toMatch(/between the hook and the float|outside the line/i);
 
     const moved = nudgeShot(session, shotId, -1);
     expect(moved.undoStack.length).toBeGreaterThan(0);
@@ -128,5 +129,27 @@ describe("builder session", () => {
     session = markSaved(session, "saved-1", "Deck");
     expect(forgetDeletedSave(session, "saved-1").savedId).toBeNull();
     expect(forgetDeletedSave(session, "other").savedId).toBe("saved-1");
+  });
+
+  it("keeps a manual override when result inputs change capacity", () => {
+    let session = suggestFromForm(example2Session());
+    const dropper = session.rig!.shot.find((item) => item.group === "dropper")!;
+    session = resizeShot(session, dropper.id, "No. 11");
+    expect(session.rig?.manualOverride || session.rig?.pattern === "edited").toBe(true);
+    const before = session.rig!.shot.map((item) => item.id);
+    const form = { ...session.form, capacityText: "0.50" };
+    session = applyResultForm(session, form);
+    expect(session.rig?.float.capacityG).toBeCloseTo(0.5, 5);
+    expect(session.rig?.shot.map((item) => item.id)).toEqual(before);
+    expect(session.rig?.pattern).toBe("edited");
+  });
+
+  it("adds stacked shot from a count", () => {
+    let session = suggestFromForm(example2Session());
+    const start = session.rig!.shot.length;
+    session = addShotToRig(session, "No. 12", inchesToMm(2), 2);
+    expect(session.rig?.shot.length).toBe(start + 2);
+    const added = session.rig!.shot.filter((item) => item.size === "No. 12");
+    expect(added.length).toBeGreaterThanOrEqual(2);
   });
 });

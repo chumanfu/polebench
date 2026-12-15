@@ -1,29 +1,30 @@
 <script lang="ts">
-  import { COCKED_TOLERANCE_G, SHOT_SIZES, budgetFor, feetInchesToMm, metresToMm } from "../../engine/index";
-  import { formatGrams, formatLength, formatState, nudgeLabel, patternLabel, shotLabel } from "../lib/format";
+  import { COCKED_TOLERANCE_G, budgetFor } from "../../engine/index";
+  import { formatGrams, formatState, patternLabel } from "../lib/format";
   import { saveAsNamedRig, saveNamedRig } from "../lib/persist";
   import { encodeShareLink } from "../lib/share-codec";
   import { renderShareImage, shareImageFileName, shareOrDownloadImage } from "../lib/share-image";
   import {
     addShotToRig,
+    applyResultForm,
     cancelSuggestAgain,
+    changeHookOnRig,
     confirmSuggestAgain,
-    goToInputs,
     goToStart,
     markSaved,
     moveShotOnRig,
-    nudgeShot,
     redo,
     removeShotFromRig,
     requestSuggestAgain,
     resetSuggestedPlacement,
     resizeShot,
-    setHooklength,
     setOlivetteGrams,
     undo,
     type BuilderSession,
   } from "../lib/session";
+  import type { RigForm } from "../lib/form";
   import { loadResultView, saveResultView, type ResultView } from "../lib/result-view";
+  import ResultInputsPanel from "./ResultInputsPanel.svelte";
   import RigDiagram from "./RigDiagram.svelte";
   import WaterAnimation from "./WaterAnimation.svelte";
 
@@ -39,14 +40,6 @@
 
   const rig = $derived(session.rig);
   const buoyancy = $derived(session.buoyancy);
-  let addSize = $state<(typeof SHOT_SIZES)[number]>("No. 10");
-  let addFeet = $state("0");
-  let addInches = $state("4");
-  let addMetres = $state("0.102");
-  let hookFeet = $state("0");
-  let hookInches = $state("4");
-  let hookMetres = $state("0.102");
-  let olivetteText = $state("");
   let saveName = $state("");
   let saveAsName = $state("");
   const editingSaved = $derived(session.savedId !== null);
@@ -83,19 +76,7 @@
     const nextName = rig.name ?? session.form.name;
     saveName = nextName;
     if (!saveAsName) saveAsName = nextName ? `${nextName} copy` : "";
-    const olivette = rig.shot.find((item) => item.group === "olivette");
-    olivetteText = olivette?.olivetteMarkingG !== undefined ? String(olivette.olivetteMarkingG) : "";
   });
-
-  function addPositionMm(): number {
-    if (!rig) return 0;
-    return rig.displayUnit === "m" ? metresToMm(Number(addMetres)) : feetInchesToMm(Number(addFeet) || 0, Number(addInches) || 0);
-  }
-
-  function hooklengthMm(): number {
-    if (!rig) return 0;
-    return rig.displayUnit === "m" ? metresToMm(Number(hookMetres)) : feetInchesToMm(Number(hookFeet) || 0, Number(hookInches) || 0);
-  }
 
   async function save() {
     if (!rig) return;
@@ -139,6 +120,16 @@
 
   function undoFromToast() {
     change(undo(session));
+  }
+
+  function onInputs(form: RigForm) {
+    // Keep typing responsive: only rebuild the rig once the form parses.
+    const next = applyResultForm(session, form);
+    if (next.message && next.rig === session.rig) {
+      onChange(next);
+      return;
+    }
+    change(next);
   }
 
   function rigForShare(): typeof rig {
@@ -222,9 +213,14 @@
 </script>
 
 {#if rig && buoyancy}
+  <ResultInputsPanel form={session.form} onChange={onInputs} />
+
   <section class="card stack">
     <p class="screen-kicker">Result</p>
     <h2>{rig.name || "Suggestion"}</h2>
+    {#if session.message}
+      <p class="flag" role="status">{session.message}</p>
+    {/if}
     <dl class="facts">
       <div>
         <dt>Float</dt>
@@ -307,12 +303,16 @@
     </div>
     <div id="rig-view-panel" role="tabpanel" aria-labelledby={resultView === "drawing" ? "rig-view-drawing" : "rig-view-animation"}>
       {#if resultView === "drawing"}
-        <p class="muted">Side-on view. Positions are measured up from the hook. Select a shot, then drag it along the line or tap × to remove it.</p>
+        <p class="muted">Tap the line to add shot. Select a shot to edit or remove it, and drag to move it. Tap the hook to change the hook.</p>
         <div bind:this={drawingHost}>
           <RigDiagram
             {rig}
             onMove={(shotId, positionMm) => change(moveShotOnRig(session, shotId, positionMm))}
             onRemove={removeFromDrawing}
+            onAdd={(size, positionMm, count) => change(addShotToRig(session, size, positionMm, count))}
+            onResize={(shotId, size) => change(resizeShot(session, shotId, size))}
+            onChangeHook={(hook) => change(changeHookOnRig(session, hook))}
+            onOlivetteGrams={(grams) => change(setOlivetteGrams(session, grams))}
           />
         </div>
       {:else}
@@ -325,78 +325,10 @@
         <RigDiagram {rig} />
       </div>
     {/if}
-  </section>
-
-  <section class="card stack">
-    <h2>Shot on the rig</h2>
-    <ul class="shot-list">
-      {#each [...rig.shot].sort((a, b) => b.positionMm - a.positionMm) as shot (shot.id)}
-        <li class="shot-item stack">
-          <strong>{shotLabel(shot.size, shot.olivetteMarkingG)}</strong>
-          <p>{formatLength(shot.positionMm, rig.displayUnit)} from the hook · {shot.group} · {formatGrams(shot.weightG, 3)}</p>
-          <div class="row">
-            <button type="button" onclick={() => change(nudgeShot(session, shot.id, 1))}>Up {nudgeLabel(rig.displayUnit)}</button>
-            <button type="button" onclick={() => change(nudgeShot(session, shot.id, -1))}>Down {nudgeLabel(rig.displayUnit)}</button>
-            <button type="button" onclick={() => removeFromDrawing(shot.id)}>Remove</button>
-          </div>
-          {#if shot.group !== "olivette"}
-            <label>
-              Change size
-              <select value={shot.size} onchange={(event) => change(resizeShot(session, shot.id, event.currentTarget.value as (typeof SHOT_SIZES)[number]))}>
-                {#each SHOT_SIZES as size (size)}
-                  <option value={size}>{size}</option>
-                {/each}
-              </select>
-            </label>
-          {/if}
-        </li>
-      {/each}
-    </ul>
-  </section>
-
-  <section class="card stack">
-    <h2>Adjust</h2>
-    <label>
-      Add a standard shot
-      <select bind:value={addSize}>
-        {#each SHOT_SIZES as size (size)}
-          <option value={size}>{size}</option>
-        {/each}
-      </select>
-    </label>
-    {#if rig.displayUnit === "m"}
-      <label>Place at, metres from the hook <input inputmode="decimal" bind:value={addMetres} /></label>
-    {:else}
-      <div class="row">
-        <label>Feet from the hook <input inputmode="numeric" bind:value={addFeet} /></label>
-        <label>Inches from the hook <input inputmode="decimal" bind:value={addInches} /></label>
-      </div>
-    {/if}
-    <button type="button" onclick={() => change(addShotToRig(session, addSize, addPositionMm()))}>Add shot</button>
-
-    {#if rig.displayUnit === "m"}
-      <label>Hooklength, metres <input inputmode="decimal" bind:value={hookMetres} /></label>
-    {:else}
-      <div class="row">
-        <label>Hooklength, feet <input inputmode="numeric" bind:value={hookFeet} /></label>
-        <label>Hooklength, inches <input inputmode="decimal" bind:value={hookInches} /></label>
-      </div>
-    {/if}
-    <button type="button" onclick={() => change(setHooklength(session, hooklengthMm()))}>Change hooklength</button>
-
-    {#if rig.shot.some((item) => item.group === "olivette")}
-      <label>
-        Olivette grams
-        <input inputmode="decimal" bind:value={olivetteText} />
-      </label>
-      <button type="button" onclick={() => change(setOlivetteGrams(session, Number(olivetteText)))}>Change olivette grams</button>
-    {/if}
-
     <div class="row">
       <button type="button" disabled={session.undoStack.length === 0} onclick={() => change(undo(session))}>Undo</button>
       <button type="button" disabled={session.redoStack.length === 0} onclick={() => change(redo(session))}>Redo</button>
     </div>
-
     {#if session.confirmSuggestAgain}
       <p class="warn">Suggest again replaces the current shot. Continue?</p>
       <div class="row">
@@ -425,10 +357,7 @@
       </label>
       <button type="button" onclick={saveAs}>Save as a new rig</button>
     {/if}
-    <div class="row">
-      <button type="button" onclick={() => change(goToInputs(session))}>Edit inputs</button>
-      <button type="button" onclick={() => change(goToStart(session))}>Home</button>
-    </div>
+    <button type="button" onclick={() => change(goToStart(session))}>Home</button>
   </section>
 
   <section class="card stack">

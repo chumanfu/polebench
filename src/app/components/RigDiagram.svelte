@@ -1,6 +1,17 @@
 <script lang="ts">
-  import { NUDGE_MM, SNAP_INCH_MM, checkBuoyancy, constrainShotPosition, type Rig } from "../../engine/index";
+  import {
+    NUDGE_MM,
+    SHOT_SIZES,
+    SNAP_INCH_MM,
+    checkBuoyancy,
+    constrainShotPosition,
+    proposeNewShotPosition,
+    type HookInput,
+    type Rig,
+    type ShotSize,
+  } from "../../engine/index";
   import { formatLength, shotLabel } from "../lib/format";
+  import { placePopupBox } from "../graphics/popup-anchor";
   import {
     buildScene,
     lineStrokePx,
@@ -9,7 +20,7 @@
     positionY,
     shotRadiusPx,
   } from "../graphics/rig-geometry";
-  import { REMOVE_SIZE_PX, removeButtonBox } from "../graphics/remove-button";
+  import { HOOK_SIZES, LIBRARY_HOOK_PATTERNS, findHookPattern } from "../lib/library";
   import OlivetteMark from "./rig/OlivetteMark.svelte";
   import PoleFloat from "./rig/PoleFloat.svelte";
   import { hookShape } from "../graphics/hook-profile";
@@ -20,11 +31,24 @@
     rig,
     onMove,
     onRemove,
+    onAdd,
+    onResize,
+    onChangeHook,
+    onOlivetteGrams,
   }: {
     rig: Rig;
     onMove?: (shotId: string, positionMm: number) => void;
     onRemove?: (shotId: string) => void;
+    onAdd?: (size: ShotSize, positionMm: number, count: number) => void;
+    onResize?: (shotId: string, size: ShotSize) => void;
+    onChangeHook?: (hook: HookInput) => void;
+    onOlivetteGrams?: (grams: number) => void;
   } = $props();
+
+  type Popup =
+    | { kind: "add"; positionMm: number; left: number; top: number; message: string | null }
+    | { kind: "edit"; shotId: string; left: number; top: number }
+    | { kind: "hook"; left: number; top: number };
 
   const uid = `g${Math.random().toString(36).slice(2, 9)}`;
   const editable = $derived(Boolean(onMove));
@@ -32,8 +56,19 @@
   let draggingId = $state<string | null>(null);
   let previewMm = $state<number | null>(null);
   let host = $state<HTMLDivElement | null>(null);
+  let popupEl = $state<HTMLDivElement | null>(null);
   let hitR = $state(22);
-  let removeBox = $state<{ left: number; top: number } | null>(null);
+  let popup = $state<Popup | null>(null);
+  let dragOrigin = $state<{ x: number; y: number; shotId: string } | null>(null);
+  let addSize = $state<ShotSize>("No. 10");
+  let addCount = $state("1");
+  let editSize = $state<ShotSize>("No. 10");
+  let olivetteText = $state("");
+  let hookEntry = $state<"library" | "manual">("library");
+  let hookPatternId = $state(LIBRARY_HOOK_PATTERNS[0]?.id ?? "light-wide-gape");
+  let hookPatternText = $state("");
+  let hookSizeText = $state("16");
+  let hookBarb = $state<HookInput["barb"]>("barbless");
 
   const displayShot = $derived.by(() => {
     if (!draggingId || previewMm === null) return rig.shot;
@@ -53,6 +88,11 @@
   const stemTipY = $derived(scene.floatTop + scene.float.totalLength);
   const selectedShot = $derived(displayShot.find((item) => item.id === selectedId) ?? null);
   const liveMm = $derived(previewMm ?? selectedShot?.positionMm ?? null);
+  const editShot = $derived.by(() => {
+    const current = popup;
+    if (!current || current.kind !== "edit") return null;
+    return rig.shot.find((item) => item.id === current.shotId) ?? null;
+  });
 
   function measureHit() {
     const svg = host?.querySelector("svg.diagram");
@@ -64,35 +104,60 @@
     hitR = Math.max(22 * (scene.width / rect.width), 16);
   }
 
-  function placeRemove() {
-    if (!host || !selectedShot || !editable) {
-      removeBox = null;
-      return;
-    }
-    const svg = host.querySelector("svg.diagram");
-    const rect = svg?.getBoundingClientRect();
+  function hostPoint(clientX: number, clientY: number): { left: number; top: number } | null {
+    if (!host) return null;
     const hostRect = host.getBoundingClientRect();
-    if (!svg || !rect || rect.width <= 0) {
-      removeBox = null;
-      return;
-    }
-    const label = scene.labels.find((item) => item.shotIds?.includes(selectedShot.id));
-    const group = label ? svg.querySelector(`[data-label-id="${label.id}"]`) : null;
-    const pill = group?.querySelector("rect")?.getBoundingClientRect();
-    const text = group?.querySelector("text")?.getBoundingClientRect();
-    const fallbackY = positionY(scene, rig.depthMm, selectedShot.positionMm);
-    const fallbackRight = rect.left + ((scene.lineX + 28 + 148) / scene.width) * rect.width;
-    const labelRight = Math.max(pill?.right ?? fallbackRight, text?.right ?? fallbackRight);
-    const labelCenterY = pill ? (pill.top + pill.bottom) / 2 : rect.top + (fallbackY / scene.height) * rect.height;
-    const placed = removeButtonBox({
-      labelRight: labelRight - hostRect.left,
-      labelCenterY: labelCenterY - hostRect.top,
-      minLeft: 0,
-      maxRight: window.innerWidth - hostRect.left - 4,
-      minTop: -REMOVE_SIZE_PX / 2,
-      maxBottom: hostRect.height + REMOVE_SIZE_PX / 2,
+    return { left: clientX - hostRect.left, top: clientY - hostRect.top };
+  }
+
+  function anchoredPopup(anchor: { left: number; top: number }, width = 240, height = 220): { left: number; top: number } {
+    if (!host) return anchor;
+    const hostRect = host.getBoundingClientRect();
+    return placePopupBox({
+      anchorLeft: anchor.left + 12,
+      anchorTop: anchor.top + 12,
+      width,
+      height,
+      hostWidth: Math.min(hostRect.width, window.innerWidth - hostRect.left - 4),
+      hostHeight: Math.max(hostRect.height, 320),
     });
-    removeBox = placed;
+  }
+
+  function closePopup() {
+    popup = null;
+  }
+
+  function openEdit(shotId: string, clientX: number, clientY: number) {
+    const shot = rig.shot.find((item) => item.id === shotId);
+    if (!shot) return;
+    selectedId = shotId;
+    if (shot.group === "olivette") {
+      olivetteText = String(shot.olivetteMarkingG ?? shot.weightG);
+    } else if (shot.size) {
+      editSize = shot.size;
+    }
+    const point = hostPoint(clientX, clientY) ?? { left: 40, top: 40 };
+    const box = anchoredPopup(point, 240, 210);
+    popup = { kind: "edit", shotId, left: box.left, top: box.top };
+  }
+
+  function openAdd(positionMm: number, clientX: number, clientY: number, message: string | null) {
+    selectedId = null;
+    const point = hostPoint(clientX, clientY) ?? { left: 40, top: 40 };
+    const box = anchoredPopup(point, 240, 230);
+    popup = { kind: "add", positionMm, left: box.left, top: box.top, message };
+  }
+
+  function openHook(clientX: number, clientY: number) {
+    selectedId = null;
+    hookEntry = rig.hook.source === "manual" ? "manual" : "library";
+    hookPatternId = rig.hook.libraryId ?? LIBRARY_HOOK_PATTERNS[0]?.id ?? "light-wide-gape";
+    hookPatternText = rig.hook.pattern ?? "";
+    hookSizeText = String(rig.hook.size);
+    hookBarb = rig.hook.barb;
+    const point = hostPoint(clientX, clientY) ?? { left: 40, top: 40 };
+    const box = anchoredPopup(point, 250, 260);
+    popup = { kind: "hook", left: box.left, top: box.top };
   }
 
   $effect(() => {
@@ -100,28 +165,58 @@
     previewMm;
     rig.shot;
     scene.height;
-    scene.labels;
     measureHit();
-    placeRemove();
   });
 
-  function svgY(event: PointerEvent): number | null {
-    const svg = host?.querySelector("svg.diagram");
-    const rect = svg?.getBoundingClientRect();
-    if (!rect || rect.height <= 0) return null;
-    return ((event.clientY - rect.top) / rect.height) * scene.height;
-  }
+  $effect(() => {
+    if (!popup) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closePopup();
+      }
+    };
+    const onPointer = (event: PointerEvent) => {
+      if (!popupEl) return;
+      if (popupEl.contains(event.target as Node)) return;
+      closePopup();
+    };
+    window.addEventListener("keydown", onKey);
+    // Attach on the next tick so the opening pointerdown does not dismiss immediately.
+    const timer = window.setTimeout(() => {
+      window.addEventListener("pointerdown", onPointer);
+    }, 0);
+    queueMicrotask(() => {
+      popupEl?.querySelector<HTMLElement>("button, select, input")?.focus();
+    });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onPointer);
+    };
+  });
 
-  function shotUnderPointer(event: PointerEvent): string | null {
+  function svgPoint(event: PointerEvent): { x: number; y: number } | null {
     const svg = host?.querySelector("svg.diagram");
     const rect = svg?.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) return null;
-    const x = ((event.clientX - rect.left) / rect.width) * scene.width;
-    const y = ((event.clientY - rect.top) / rect.height) * scene.height;
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * scene.width,
+      y: ((event.clientY - rect.top) / rect.height) * scene.height,
+    };
+  }
+
+  function svgY(event: PointerEvent): number | null {
+    return svgPoint(event)?.y ?? null;
+  }
+
+  function shotUnderPointer(event: PointerEvent): string | null {
+    const point = svgPoint(event);
+    if (!point) return null;
     let bestId: string | null = null;
     let bestDist = Infinity;
     for (const shot of displayShot) {
-      const dist = Math.hypot(x - scene.lineX, y - shotY(shot.positionMm));
+      const dist = Math.hypot(point.x - scene.lineX, point.y - shotY(shot.positionMm));
       if (dist > hitR + 1) continue;
       if (dist < bestDist - 1) {
         bestId = shot.id;
@@ -136,26 +231,43 @@
     return bestId;
   }
 
+  function nearHook(event: PointerEvent): boolean {
+    const point = svgPoint(event);
+    if (!point) return false;
+    return Math.hypot(point.x - scene.lineX, point.y - scene.hookY) <= Math.max(hitR + 4, 28);
+  }
+
+  function nearLine(event: PointerEvent): boolean {
+    const point = svgPoint(event);
+    if (!point) return false;
+    if (Math.abs(point.x - scene.lineX) > Math.max(hitR, 18)) return false;
+    return point.y >= stemTipY - 4 && point.y <= scene.hookY + 4;
+  }
+
   function onShotPointerDown(event: PointerEvent, shotId: string) {
     if (!onMove) return;
     if (event.button !== 0 && event.pointerType === "mouse") return;
     event.preventDefault();
     event.stopPropagation();
+    closePopup();
     shotId = shotUnderPointer(event) ?? shotId;
     selectedId = shotId;
-    draggingId = shotId;
-    const y = svgY(event);
-    if (y !== null) {
-      previewMm = constrainShotPosition(rig, shotId, positionFromY(scene, rig.depthMm, y), rig.displayUnit);
-    } else {
-      previewMm = rig.shot.find((item) => item.id === shotId)?.positionMm ?? null;
-    }
+    dragOrigin = { x: event.clientX, y: event.clientY, shotId };
+    draggingId = null;
+    previewMm = rig.shot.find((item) => item.id === shotId)?.positionMm ?? null;
     const node = event.currentTarget as Element;
     node.setPointerCapture?.(event.pointerId);
   }
 
   function onPointerMove(event: PointerEvent) {
-    if (!draggingId || !onMove) return;
+    if (!dragOrigin || !onMove) return;
+    const dx = event.clientX - dragOrigin.x;
+    const dy = event.clientY - dragOrigin.y;
+    if (!draggingId) {
+      if (Math.hypot(dx, dy) < 5) return;
+      draggingId = dragOrigin.shotId;
+      closePopup();
+    }
     event.preventDefault();
     const y = svgY(event);
     if (y === null) return;
@@ -163,23 +275,27 @@
   }
 
   function finishDrag(event: PointerEvent) {
-    if (!draggingId) return;
-    const shotId = draggingId;
+    if (!dragOrigin) return;
+    const shotId = dragOrigin.shotId;
+    const moved = Boolean(draggingId);
     const next = previewMm;
-    draggingId = null;
     const start = rig.shot.find((item) => item.id === shotId)?.positionMm;
+    draggingId = null;
+    dragOrigin = null;
     previewMm = null;
     const node = event.target as Element | null;
     if (node && "hasPointerCapture" in node && node.hasPointerCapture?.(event.pointerId)) {
       node.releasePointerCapture(event.pointerId);
     }
-    if (next !== null && start !== undefined && Math.abs(next - start) >= 0.05) {
+    if (moved && next !== null && start !== undefined && Math.abs(next - start) >= 0.05) {
       onMove?.(shotId, next);
+      return;
     }
+    openEdit(shotId, event.clientX, event.clientY);
   }
 
   $effect(() => {
-    if (!draggingId) return;
+    if (!dragOrigin) return;
     const move = (event: PointerEvent) => onPointerMove(event);
     const up = (event: PointerEvent) => finishDrag(event);
     window.addEventListener("pointermove", move, { passive: false });
@@ -195,6 +311,12 @@
   function onShotKey(event: KeyboardEvent, shotId: string) {
     if (!onMove && !onRemove) return;
     selectedId = shotId;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      const rect = (event.currentTarget as Element).getBoundingClientRect();
+      openEdit(shotId, rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return;
+    }
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
       const current = rig.shot.find((item) => item.id === shotId);
@@ -208,8 +330,79 @@
       event.preventDefault();
       onRemove(shotId);
       selectedId = null;
+      closePopup();
     }
-    if (event.key === "Escape") selectedId = null;
+    if (event.key === "Escape") {
+      selectedId = null;
+      closePopup();
+    }
+  }
+
+  function onDiagramPointerDown(event: PointerEvent) {
+    if (!editable || !onAdd) return;
+    if (event.button !== 0 && event.pointerType === "mouse") return;
+    // Shot and hook handlers stop propagation, so a bubbled event is empty canvas/line.
+    if (nearHook(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      openHook(event.clientX, event.clientY);
+      return;
+    }
+    if (!nearLine(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const y = svgY(event);
+    if (y === null) return;
+    const raw = positionFromY(scene, rig.depthMm, y);
+    const proposal = proposeNewShotPosition(rig, raw, rig.displayUnit);
+    if (!proposal.ok) {
+      openAdd(raw, event.clientX, event.clientY, proposal.message);
+      return;
+    }
+    openAdd(proposal.positionMm, event.clientX, event.clientY, null);
+  }
+
+  function submitAdd() {
+    if (popup?.kind !== "add" || !onAdd) return;
+    if (popup.message) return;
+    onAdd(addSize, popup.positionMm, Number(addCount) || 1);
+    closePopup();
+  }
+
+  function submitEditSize() {
+    if (!editShot || !onResize || editShot.group === "olivette") return;
+    onResize(editShot.id, editSize);
+  }
+
+  function submitOlivette() {
+    if (!editShot || !onOlivetteGrams) return;
+    const grams = Number(olivetteText);
+    if (!(grams > 0)) return;
+    onOlivetteGrams(grams);
+  }
+
+  function submitHook() {
+    if (!onChangeHook) return;
+    const size = Number(hookSizeText);
+    if (!(size > 0)) return;
+    if (hookEntry === "library") {
+      const pattern = findHookPattern(hookPatternId);
+      onChangeHook({
+        source: "library",
+        libraryId: hookPatternId,
+        pattern: pattern?.label ?? hookPatternId,
+        size,
+        barb: hookBarb,
+      });
+    } else {
+      onChangeHook({
+        source: "manual",
+        ...(hookPatternText ? { pattern: hookPatternText } : {}),
+        size,
+        barb: hookBarb,
+      });
+    }
+    closePopup();
   }
 
   function leader(anchorY: number, labelY: number, fromX: number, toX: number): string {
@@ -227,9 +420,9 @@
   }
 </script>
 
-<svelte:window onresize={() => { measureHit(); placeRemove(); }} />
+<svelte:window onresize={() => measureHit()} />
 
-  <div class="diagram-edit" bind:this={host}>
+<div class="diagram-edit" bind:this={host}>
   <svg
     class="diagram"
     class:editable
@@ -241,6 +434,8 @@
     data-break={scene.lineBreak ? "yes" : "no"}
     data-selected={selectedId ?? ""}
     data-dragging={draggingId ? "yes" : "no"}
+    data-popup={popup?.kind ?? ""}
+    onpointerdown={onDiagramPointerDown}
   >
     <defs>
       <linearGradient id="sky-{uid}" x1="0" y1="0" x2="0" y2="1">
@@ -405,66 +600,191 @@
     {/if}
 
     <g id="rig-hook-{uid}">
-      <RigHook
-        x={scene.lineX}
-        y={scene.hookY}
-        size={rig.hook.size}
-        barbed={rig.hook.barb === "barbed"}
-        profile={hookProfile}
-        drawScale={scene.hookScale}
-        {uid}
-      />
+      {#if editable && onChangeHook}
+        <g
+          class="hook-hit"
+          role="button"
+          tabindex="0"
+          aria-label="Edit hook, size {rig.hook.size}"
+          onpointerdown={(event) => {
+            event.stopPropagation();
+            openHook(event.clientX, event.clientY);
+          }}
+          onkeydown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              const rect = (event.currentTarget as Element).getBoundingClientRect();
+              openHook(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            }
+          }}
+        >
+          <circle cx={scene.lineX} cy={scene.hookY} r={Math.max(hitR, 24)} fill="transparent" />
+          <RigHook
+            x={scene.lineX}
+            y={scene.hookY}
+            size={rig.hook.size}
+            barbed={rig.hook.barb === "barbed"}
+            profile={hookProfile}
+            drawScale={scene.hookScale}
+            {uid}
+          />
+        </g>
+      {:else}
+        <RigHook
+          x={scene.lineX}
+          y={scene.hookY}
+          size={rig.hook.size}
+          barbed={rig.hook.barb === "barbed"}
+          profile={hookProfile}
+          drawScale={scene.hookScale}
+          {uid}
+        />
+      {/if}
       <text x={scene.lineX + 28} y={scene.hookY + 16} font-size="12" fill="#f7f1e4">Hook {rig.hook.size}</text>
     </g>
 
     <g id="rig-labels-{uid}">
       {#each scene.labels as label (label.id)}
         <g data-label-id={label.id}>
-        <path
-          d={leader(label.anchorY, label.labelY, scene.lineX + 8, scene.lineX + 28)}
-          fill="none"
-          stroke="#f4efe4"
-          stroke-width="1"
-          opacity="0.9"
-        />
-        <rect
-          x={scene.lineX + 28}
-          y={label.labelY - label.height / 2}
-          width="148"
-          height={label.height}
-          rx="5"
-          fill="#f7f4ec"
-          stroke="#d5cbb8"
-        />
-        <text x={scene.lineX + 34} y={label.labelY + 4} font-size="11" fill="#1a2428">{label.text}</text>
+          <path
+            d={leader(label.anchorY, label.labelY, scene.lineX + 8, scene.lineX + 28)}
+            fill="none"
+            stroke="#f4efe4"
+            stroke-width="1"
+            opacity="0.9"
+          />
+          <rect
+            x={scene.lineX + 28}
+            y={label.labelY - label.height / 2}
+            width="148"
+            height={label.height}
+            rx="5"
+            fill="#f7f4ec"
+            stroke="#d5cbb8"
+          />
+          <text x={scene.lineX + 34} y={label.labelY + 4} font-size="11" fill="#1a2428">{label.text}</text>
         </g>
       {/each}
     </g>
   </svg>
 
-  {#if editable && selectedShot && removeBox && !draggingId}
-    <button
-      type="button"
-      class="shot-remove"
-      style="left: {removeBox.left}px; top: {removeBox.top}px;"
-      aria-label="Remove {shotLabel(selectedShot.size, selectedShot.olivetteMarkingG)}"
-      onpointerdown={(event) => event.stopPropagation()}
-      onclick={() => {
-        const id = selectedShot?.id;
-        selectedId = null;
-        if (id) onRemove?.(id);
-      }}
+  {#if popup}
+    <div
+      class="diagram-popup"
+      bind:this={popupEl}
+      style="left: {popup.left}px; top: {popup.top}px;"
+      role="dialog"
+      aria-modal="true"
+      aria-label={popup.kind === "add" ? "Add shot" : popup.kind === "edit" ? "Edit shot" : "Edit hook"}
     >
-      <span aria-hidden="true">×</span>
-    </button>
+      {#if popup.kind === "add"}
+        <p class="popup-title">Add shot</p>
+        <p class="muted">{formatLength(popup.positionMm, rig.displayUnit)} from the hook</p>
+        {#if popup.message}
+          <p class="warn" role="status">{popup.message}</p>
+        {:else}
+          <label>
+            Size
+            <select bind:value={addSize}>
+              {#each SHOT_SIZES as size (size)}
+                <option value={size}>{size}</option>
+              {/each}
+            </select>
+          </label>
+          <label>
+            Count
+            <select bind:value={addCount}>
+              {#each [1, 2, 3, 4] as count (count)}
+                <option value={count}>{count}</option>
+              {/each}
+            </select>
+          </label>
+          <div class="popup-actions">
+            <button class="primary" type="button" onclick={submitAdd}>Add</button>
+            <button type="button" onclick={closePopup}>Cancel</button>
+          </div>
+        {/if}
+      {:else if popup.kind === "edit" && editShot}
+        <p class="popup-title">Edit shot</p>
+        <p class="muted">{formatLength(editShot.positionMm, rig.displayUnit)} from the hook. Drag to move.</p>
+        {#if editShot.group === "olivette"}
+          <label>
+            Olivette grams
+            <input inputmode="decimal" bind:value={olivetteText} />
+          </label>
+          <button type="button" onclick={submitOlivette}>Apply grams</button>
+        {:else}
+          <label>
+            Size
+            <select bind:value={editSize} onchange={submitEditSize}>
+              {#each SHOT_SIZES as size (size)}
+                <option value={size}>{size}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+        <div class="popup-actions">
+          <button class="danger" type="button" onclick={() => { const id = editShot.id; closePopup(); selectedId = null; onRemove?.(id); }}>
+            Remove
+          </button>
+          <button type="button" onclick={closePopup}>Done</button>
+        </div>
+      {:else if popup.kind === "hook"}
+        <p class="popup-title">Edit hook</p>
+        <label>
+          Source
+          <select bind:value={hookEntry}>
+            <option value="library">Generic pattern</option>
+            <option value="manual">Typed pattern</option>
+          </select>
+        </label>
+        {#if hookEntry === "library"}
+          <label>
+            Pattern
+            <select bind:value={hookPatternId}>
+              {#each LIBRARY_HOOK_PATTERNS as item (item.id)}
+                <option value={item.id}>{item.label}</option>
+              {/each}
+            </select>
+          </label>
+        {:else}
+          <label>
+            Pattern, optional
+            <input bind:value={hookPatternText} />
+          </label>
+        {/if}
+        <label>
+          UK size
+          <select bind:value={hookSizeText}>
+            {#each HOOK_SIZES as size (size)}
+              <option value={String(size)}>{size}</option>
+            {/each}
+          </select>
+        </label>
+        <label>
+          Barb
+          <select bind:value={hookBarb}>
+            <option value="barbless">Barbless</option>
+            <option value="barbed">Barbed</option>
+            <option value="not-stated">Not stated</option>
+          </select>
+        </label>
+        <div class="popup-actions">
+          <button class="primary" type="button" onclick={submitHook}>Apply</button>
+          <button type="button" onclick={closePopup}>Cancel</button>
+        </div>
+      {/if}
+    </div>
   {/if}
 
-  {#if editable && selectedShot && !draggingId}
+  {#if editable && selectedShot && !draggingId && popup?.kind !== "edit"}
     <p class="diagram-live" aria-live="polite">
-      Selected {shotLabel(selectedShot.size, selectedShot.olivetteMarkingG)}, {formatLength(selectedShot.positionMm, rig.displayUnit)} from the hook. Arrow keys move it. Delete removes it.
+      Selected {shotLabel(selectedShot.size, selectedShot.olivetteMarkingG)}, {formatLength(selectedShot.positionMm, rig.displayUnit)} from the hook. Arrow keys move it. Enter opens the edit popup.
     </p>
   {:else if editable && draggingId && liveMm !== null}
     <p class="diagram-live" aria-live="polite">{formatLength(liveMm, rig.displayUnit)} from the hook</p>
+  {:else if editable}
+    <p class="diagram-live muted">Tap the line to add shot. Tap a shot to edit or remove it. Tap the hook to change the hook.</p>
   {/if}
 </div>
 
@@ -478,23 +798,45 @@
     touch-action: pan-y;
   }
 
-  .shot-remove {
-    position: absolute;
-    z-index: 2;
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
-    min-height: 44px;
-    padding: 0;
-    border-radius: 999px;
-    border: 2px solid #7a1f1f;
-    background: #fff6f4;
-    color: #7a1f1f;
-    font-size: 1.5rem;
-    line-height: 1;
-    display: grid;
-    place-items: center;
+  .hook-hit {
+    cursor: pointer;
     touch-action: manipulation;
+  }
+
+  .diagram-popup {
+    position: absolute;
+    z-index: 4;
+    width: min(240px, calc(100% - 8px));
+    display: grid;
+    gap: 0.55rem;
+    padding: 0.75rem;
+    border: 1px solid var(--stroke, #cfc4b0);
+    border-radius: 12px;
+    background: var(--card, #fffaf2);
+    box-shadow: var(--shadow, 0 10px 30px rgba(20, 24, 28, 0.18));
+  }
+
+  .popup-title {
+    margin: 0;
+    font-weight: 650;
+  }
+
+  .popup-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .diagram-popup :global(button),
+  .diagram-popup :global(select),
+  .diagram-popup :global(input) {
+    min-height: 44px;
+  }
+
+  .diagram-popup :global(button.danger) {
+    border-color: #7a1f1f;
+    color: #7a1f1f;
+    background: #fff6f4;
   }
 
   .diagram-live {
