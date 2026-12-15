@@ -47,6 +47,13 @@ import {
   HOOK_MASS_G,
 } from "../src/app/animation/segments.js";
 import { maxChordDeviation, pathBetween, samplePath, sagBetween } from "../src/app/animation/curve.js";
+import {
+  relativeBow,
+  turnsBounded,
+  unfurlBowPx,
+  unfurlHooklength,
+  yMonotonicDown,
+} from "../src/app/animation/hooklength.js";
 import { hookProgress, planFall, settleShare, shotProgress, motionFor, sinkSpeed } from "../src/app/animation/fall.js";
 import { fallContext } from "../src/app/animation/pose.js";
 import { buildScene } from "../src/app/graphics/rig-geometry.js";
@@ -406,17 +413,19 @@ describe("placement drives the fall", () => {
     expect(laid.linePath.startsWith(`M ${laid.stemTop.x.toFixed(2)} ${laid.stemTop.y.toFixed(2)}`)).toBe(true);
     expect(laid.linePath.includes(`${laid.stemTip.x.toFixed(2)} ${laid.stemTip.y.toFixed(2)}`)).toBe(true);
     expect(laid.stemTip.y).toBeCloseTo(scene.waterY, 1);
-    const laidCoords = [...laid.linePath.matchAll(/[ML] (-?\d+\.\d+) (-?\d+\.\d+)/g)];
+    const pathPoints = (d: string) =>
+      [...d.matchAll(/(?:[ML]|Q -?\d+\.\d+ -?\d+\.\d+) (-?\d+\.\d+) (-?\d+\.\d+)/g)].map((match) => ({
+        x: Number(match[1]),
+        y: Number(match[2]),
+      }));
+    const laidCoords = pathPoints(laid.linePath);
     expect(laidCoords.length).toBeGreaterThan(3);
-    expect(Number(laidCoords[laidCoords.length - 1]![2])).toBeGreaterThan(scene.waterY);
+    expect(laidCoords[laidCoords.length - 1]!.y).toBeGreaterThan(scene.waterY);
 
     const pose = cockPose(sample, 0.45);
     expect(pose.linePath.startsWith(`M ${pose.stemTop.x.toFixed(2)} ${pose.stemTop.y.toFixed(2)}`)).toBe(true);
     expect(pose.stemTip.y).toBeGreaterThan(scene.waterY);
-    const coords = [...pose.linePath.matchAll(/[ML] (-?\d+\.\d+) (-?\d+\.\d+)/g)].map((match) => ({
-      x: Number(match[1]),
-      y: Number(match[2]),
-    }));
+    const coords = pathPoints(pose.linePath);
     const tipIndex = coords.findIndex((point) => Math.abs(point.x - pose.stemTip.x) < 0.05 && Math.abs(point.y - pose.stemTip.y) < 0.05);
     expect(tipIndex).toBeGreaterThan(0);
     for (let i = tipIndex + 1; i < coords.length; i += 1) {
@@ -661,7 +670,10 @@ describe("segment settle", () => {
       playing: false,
       waterPhase: 0,
     });
-    expect(later.hook.x).toBeGreaterThan(scene.lineX + 10);
+    // Still settling: not fully vertical, and not crumpled back onto the shot.
+    const lastLater = later.shots[later.shots.length - 1]!;
+    expect(later.hook.x).toBeGreaterThan(lastLater.x - 2);
+    expect(later.hook.y).toBeGreaterThan(lastLater.y + 4);
     expect(hookSwingProgress(plan, 2500)).toBeLessThan(0.92);
   });
 
@@ -927,6 +939,98 @@ describe("idle water", () => {
     expect(idleBob(0, 1.7)).toBeCloseTo(idleBob(0, 1.7));
     // The same x at a later phase changes height. The wave is not a shift of x.
     expect(surfaceOffset(80, 0.2, 1.5)).not.toBe(surfaceOffset(80, 0.9, 1.5));
+  });
+});
+
+describe("hooklength unfurl shape", () => {
+  const depth = 1371.6;
+  const bulkDroppers = [
+    { id: "b1", size: "No. 6" as const, weightG: 0.1, positionMm: 310, group: "bulk" as const },
+    { id: "b2", size: "No. 6" as const, weightG: 0.1, positionMm: 302, group: "bulk" as const },
+    { id: "b3", size: "No. 4" as const, weightG: 0.2, positionMm: 294, group: "bulk" as const },
+    { id: "d1", size: "No. 10" as const, weightG: 0.04, positionMm: 180, group: "dropper" as const },
+    { id: "d2", size: "No. 10" as const, weightG: 0.04, positionMm: 120, group: "dropper" as const },
+  ];
+
+  it("starts near horizontal and straightens without kinks or reversals", () => {
+    const origin = { x: 120, y: 80 };
+    const tipLaid = { x: 220, y: 86 };
+    const tipSettled = { x: 122, y: 280 };
+    const bows: number[] = [];
+    for (const progress of [0, 0.25, 0.5, 0.75, 1]) {
+      const pose = unfurlHooklength({
+        origin,
+        tipLaid,
+        tipSettled,
+        progress,
+        joinFraction: 0.35,
+        steps: 6,
+      });
+      const chain = [origin, ...pose.mid, pose.tip];
+      expect(yMonotonicDown(chain)).toBe(true);
+      expect(turnsBounded(chain, (95 * Math.PI) / 180)).toBe(true);
+      expect(relativeBow(chain)).toBeLessThan(0.35);
+      bows.push(pose.bowPx);
+      // Join stays on the free span, not off to the side as a hinge.
+      expect(pose.join.x).toBeGreaterThanOrEqual(Math.min(origin.x, pose.tip.x) - 1);
+      expect(pose.join.x).toBeLessThanOrEqual(Math.max(origin.x, pose.tip.x) + pose.bowPx + 1);
+    }
+    // Bow decays as the free end hangs up.
+    expect(bows[0]!).toBeGreaterThan(bows[2]!);
+    expect(bows[2]!).toBeGreaterThanOrEqual(bows[4]!);
+    expect(unfurlBowPx(0, 120)).toBeGreaterThan(unfurlBowPx(1, 120));
+  });
+
+  it("keeps the free hooklength smooth in the live pose at settle timestamps", () => {
+    const samples = [
+      rig({
+        depthMm: depth,
+        pattern: "bulk-plus-droppers",
+        shot: bulkDroppers,
+        hooklength: { lengthMm: 152.4, line: { source: "manual", diameterMm: 0.14 } },
+      }),
+      rig({
+        depthMm: depth,
+        pattern: "bulk-only",
+        shot: [{ id: "b1", size: "No. 6", weightG: 0.1, positionMm: 200, group: "bulk" }],
+        hooklength: { lengthMm: 50.8, line: { source: "manual", diameterMm: 0.14 } },
+      }),
+      rig({
+        depthMm: depth,
+        pattern: "bulk-plus-droppers",
+        shot: [
+          { id: "b1", size: "No. 6", weightG: 0.1, positionMm: 40, group: "bulk" },
+          { id: "d1", size: "No. 10", weightG: 0.04, positionMm: 18, group: "dropper" },
+        ],
+        hooklength: { lengthMm: 25.4, line: { source: "manual", diameterMm: 0.14 } },
+      }),
+    ];
+    for (const sample of samples) {
+      const scene = sceneFor(sample);
+      for (const elapsed of [700, 700 + 500, 700 + 1000, 700 + 2000, 700 + 3000, 700 + 5000]) {
+        const pose = poseAt({
+          rig: sample,
+          scene,
+          elapsedMs: elapsed,
+          reducedMotion: false,
+          playing: false,
+          waterPhase: 0,
+        });
+        const last = pose.shots[pose.shots.length - 1] ?? pose.stemTip;
+        // When a shot sits on the hooklength, the join knot is above that shot.
+        // The free-end shape under test is last-shot → hook.
+        const chain =
+          pose.join.y + 0.5 >= last.y ? [last, pose.join, pose.hook] : [last, pose.hook];
+        expect(yMonotonicDown(chain)).toBe(true);
+        expect(turnsBounded(chain, (110 * Math.PI) / 180)).toBe(true);
+        if (pose.join.y + 0.5 >= last.y) {
+          const lo = Math.min(last.x, pose.hook.x) - 14;
+          const hi = Math.max(last.x, pose.hook.x) + 14;
+          expect(pose.join.x).toBeGreaterThanOrEqual(lo);
+          expect(pose.join.x).toBeLessThanOrEqual(hi);
+        }
+      }
+    }
   });
 });
 

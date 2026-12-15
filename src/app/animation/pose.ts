@@ -22,11 +22,10 @@ import {
 import { sagBetween, spanSag } from "./curve.js";
 import { planFall, type FallContext } from "./fall.js";
 import { LAID_MS, SETTLE_MS, type MotionPhase } from "./motion.js";
+import { arcPoint, unfurlHooklength } from "./hooklength.js";
 import {
   hookSwingProgress,
   hookTrailLag,
-  joinSwingProgress,
-  lagBehind,
   planSegments,
   segmentCurveOffset,
   shotSegment,
@@ -230,6 +229,8 @@ function lineThrough(
   amplitude: number,
   sag: { settled: boolean; fall: number; lineMm: number; hooklengthMm: number },
   right: number,
+  /** Spans from this index onward are already shaped (free hooklength arc). */
+  plainFromIndex = Number.POSITIVE_INFINITY,
 ): string {
   const drawn = linePoints(points, waterY, phase, amplitude);
   if (drawn.length === 0) return "";
@@ -240,7 +241,8 @@ function lineThrough(
     // The stem is the float. The fishing line starts curving once it leaves the tip.
     const alongStem = i === 0;
     const underwater = point.y >= waterY - 1 && next.y >= waterY - 1;
-    const bow = alongStem || !underwater ? 0 : spanSag(point, next, sag);
+    const preShaped = i >= plainFromIndex;
+    const bow = alongStem || !underwater || preShaped ? 0 : spanSag(point, next, sag);
     const belly = bow > 0.4 ? sagBetween(point, next, bow, 5) : [];
     if (belly.length === 0) {
       path += ` L ${next.x.toFixed(2)} ${next.y.toFixed(2)}`;
@@ -250,10 +252,15 @@ function lineThrough(
     const prev = drawn[i - 1] ?? point;
     const after = drawn[i + 2] ?? next;
     // Pull the control toward the neighbouring knots so the join at a shot stays a curve.
-    const cx = Math.min(right, Math.max(8, control.x * 0.72 + ((prev.x + after.x) / 2) * 0.28));
-    const cy = control.y * 0.86 + ((prev.y + after.y) / 2) * 0.14;
+    let cx = Math.min(right, Math.max(8, control.x * 0.72 + ((prev.x + after.x) / 2) * 0.28));
+    let cy = control.y * 0.86 + ((prev.y + after.y) / 2) * 0.14;
+    // Never let a sag control climb above the span ends — that drew upward kinks
+    // while the string was still trailing out near the surface.
+    const topY = Math.min(point.y, next.y);
+    const botY = Math.max(point.y, next.y);
+    cy = Math.min(botY + bow * 0.35, Math.max(topY, cy));
+    cx = Math.min(right, Math.max(Math.min(point.x, next.x) - 2, cx));
     path += ` Q ${cx.toFixed(2)} ${cy.toFixed(2)} ${next.x.toFixed(2)} ${next.y.toFixed(2)}`;
-    path += ` L ${next.x.toFixed(2)} ${next.y.toFixed(2)}`;
   }
   return path;
 }
@@ -398,11 +405,26 @@ export function poseAt(input: PoseInput): AnimationPose {
     return item ? shotSwingProgress(segments, item.id, fallMs) < 0.96 : false;
   });
   if (!done && chainStillOpen && shotPoses.length > 1) {
-    const xs = shotPoses.map((shot) => shot.x);
-    for (let i = 0; i < shotPoses.length; i += 1) {
-      const prev = xs[i - 1] ?? stemTip.x + 8;
-      const next = xs[i + 1] ?? xs[i]! + 18;
-      shotPoses[i]!.x = prev * 0.22 + xs[i]! * 0.56 + next * 0.22;
+    const head = { x: stemTip.x + 6, y: Math.max(stemTip.y, scene.waterY + 2) };
+    const tail = shotPoses[shotPoses.length - 1]!;
+    const open = Math.max(
+      0,
+      ...shotPoses.map((shot, index) => {
+        const item = shots[index];
+        return item ? 1 - shotSwingProgress(segments, item.id, fallMs) : 0;
+      }),
+    );
+    const chainBow = Math.min(26, 8 + open * 18);
+    for (let pass = 0; pass < 2; pass += 1) {
+      const xs = shotPoses.map((shot) => shot.x);
+      for (let i = 0; i < shotPoses.length; i += 1) {
+        const prev = xs[i - 1] ?? head.x;
+        const next = xs[i + 1] ?? xs[i]! + 18;
+        const t = shotPoses.length === 1 ? 1 : i / (shotPoses.length - 1);
+        const onArc = arcPoint(head, tail, t, chainBow);
+        // Blend neighbor smoothing with a single trail arc so droppers do not zig-zag.
+        shotPoses[i]!.x = prev * 0.18 + xs[i]! * 0.34 + next * 0.18 + onArc.x * 0.3;
+      }
     }
   }
 
@@ -425,44 +447,53 @@ export function poseAt(input: PoseInput): AnimationPose {
   }
 
   const hookSettled = { x: scene.lineX + (floatX - scene.lineX), y: scene.hookY + bob };
-  const hookFromFloat = Math.max(0, rig.depthMm);
-  const hookLaid = {
-    x: stemTip.x + 10 + hookFromFloat * laidScale,
-    y: scene.waterY + 3,
-  };
+  const shotsLowToHigh = orderedShot(rig.shot);
+  const lastShotItem = shotsLowToHigh[shotsLowToHigh.length - 1];
   const lastShot = shotPoses[shotPoses.length - 1];
-  const joinSettled = {
-    x: hookSettled.x,
-    y: shotY(scene, rig, rig.hooklength.lengthMm) + bob,
+  const origin: Point = lastShot
+    ? { x: lastShot.x, y: lastShot.y }
+    : { x: stemTip.x, y: Math.max(stemTip.y, scene.waterY + 2) };
+  const freeMm = lastShotItem?.positionMm ?? Math.max(24, rig.depthMm);
+  const joinMmFromOrigin = Math.max(0, freeMm - rig.hooklength.lengthMm);
+  const joinFraction = freeMm > 1 ? Math.min(0.92, joinMmFromOrigin / freeMm) : 0;
+  // Laid tip trails out from the lowest shot with a slight hang, so the free end
+  // reads as monofilament leaving the shot, not a flat hinge on the surface.
+  const tipLaid: Point = {
+    x: origin.x + Math.max(40, freeMm * laidScale * 0.9),
+    y: origin.y + Math.max(12, Math.min(34, freeMm * laidScale * 0.14)),
   };
-  const joinLaid = { x: hookLaid.x - 8, y: scene.waterY + 3 };
-  const joinProgress = done ? 1 : joinSwingProgress(segments, fallMs);
-  const joinArc = pendulumPoint(joinLaid, joinSettled, joinProgress);
-  let join = {
-    x: joinArc.x,
-    y: Math.max(joinArc.y, (lastShot?.y ?? joinLaid.y) + 6) + (done ? 0 : dip * 0.18),
-  };
-
-  let hook: Point;
+  const trailLag = !segments.hasUnshottedHooklength
+    ? 0
+    : hookTrailLag(fallMs, segments.hookSettleMs, segments.bulkSettleMs);
+  // Lag the angle progress only — never pull the tip back toward the shot (that kinked the line).
+  const unfurlProgress = done || reducedMotion ? 1 : Math.max(0, hookFall - trailLag * 0.22);
+  const unfurled = unfurlHooklength({
+    origin,
+    tipLaid,
+    tipSettled: hookSettled,
+    progress: unfurlProgress,
+    joinFraction: segments.hasUnshottedHooklength ? Math.max(0.08, joinFraction) : 0.02,
+    steps: segments.hasUnshottedHooklength ? 6 : 3,
+  });
+  let join: Point = { ...unfurled.join };
+  let hook: Point = { ...unfurled.tip };
+  // One control on the unfurl arc — a single quadratic, not a polyline of hinges.
+  let freeControl: Point | null =
+    done || hookFall >= 0.98
+      ? null
+      : arcPoint(origin, hook, 0.5, Math.max(1.2, unfurled.bowPx));
+  if (!done && dip !== 0) {
+    hook.y += dip * 0.18;
+    join.y += dip * 0.18;
+    if (freeControl) freeControl.y += dip * 0.18;
+  }
   if (done || hookFall >= 0.98) {
     hook = { x: hookSettled.x, y: hookSettled.y };
-    join = { x: joinSettled.x, y: Math.min(joinSettled.y, hook.y - 8) };
-  } else if (fallMs <= 0) {
-    hook = {
-      x: Math.max(hookLaid.x, (lastShot?.x ?? hookLaid.x) + 14),
-      y: Math.max(hookLaid.y, (lastShot?.y ?? hookLaid.y) + 12),
+    join = {
+      x: hookSettled.x,
+      y: Math.min(shotY(scene, rig, rig.hooklength.lengthMm) + bob, hook.y - 8),
     };
-  } else {
-    const hookTarget = pendulumPoint(hookLaid, hookSettled, hookFall);
-    const leader = lastShot ?? join;
-    const trailLag = !segments.hasUnshottedHooklength
-      ? 0.05
-      : hookTrailLag(fallMs, segments.hookSettleMs, segments.bulkSettleMs);
-    const lagged = lagBehind(leader, hookTarget, trailLag);
-    hook = {
-      x: lagged.x,
-      y: Math.max(lagged.y, (lastShot?.y ?? hookLaid.y) + 12, join.y + 8) + dip * 0.18,
-    };
+    freeControl = null;
   }
   if (join.y > hook.y - 8) join.y = hook.y - 8;
 
@@ -475,10 +506,15 @@ export function poseAt(input: PoseInput): AnimationPose {
     stemTip.x += shift;
     stemTop.x += shift;
     pivot.x += shift;
+    origin.x += shift;
+    join.x += shift;
+    hook.x += shift;
+    if (freeControl) freeControl.x += shift;
   }
 
   const right = scene.width - 12;
   const trail = [...shotPoses, join, hook];
+  if (freeControl) trail.push(freeControl);
   // Once everything has settled onto the vertical, leave the x positions alone.
   if (!(done || hookFall >= 0.98)) {
     const trailMax = Math.max(...trail.map((point) => point.x), stemTip.x);
@@ -498,8 +534,12 @@ export function poseAt(input: PoseInput): AnimationPose {
   // The line runs along the stem, then leaves the stem tip. One stroke, so the stem
   // does not read as a second line beside the fishing line.
   const lineSettled = done || (hookFall >= 0.98 && dip === 0);
-  const linePath = lineThrough(
-    [stemTop, stemTip, ...shotPoses, join, hook],
+  const useFreeCurve = Boolean(freeControl) && !lineSettled;
+  const lineKnots: Point[] = useFreeCurve
+    ? [stemTop, stemTip, ...shotPoses]
+    : [stemTop, stemTip, ...shotPoses, join, hook];
+  let linePath = lineThrough(
+    lineKnots,
     scene.waterY,
     input.waterPhase,
     wave,
@@ -511,6 +551,9 @@ export function poseAt(input: PoseInput): AnimationPose {
     },
     scene.width - 8,
   );
+  if (useFreeCurve && freeControl) {
+    linePath += ` Q ${freeControl.x.toFixed(2)} ${freeControl.y.toFixed(2)} ${hook.x.toFixed(2)} ${hook.y.toFixed(2)}`;
+  }
 
   return {
     phase,
