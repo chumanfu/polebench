@@ -13,14 +13,19 @@ import {
   type CockTiming,
 } from "./cock.js";
 import { sagBetween, spanSag } from "./curve.js";
-import { curveOffset, hookProgress, motionFor, planFall, shotProgress, type FallContext, type FallPlan } from "./fall.js";
+import { planFall, type FallContext } from "./fall.js";
+import { LAID_MS, SETTLE_MS, type MotionPhase } from "./motion.js";
 import {
-  bandForDepth,
-  cockDurationMs,
-  introAt,
-  type IntroPose,
-  type MotionPhase,
-} from "./motion.js";
+  hookSwingProgress,
+  hookTrailLag,
+  joinSwingProgress,
+  lagBehind,
+  planSegments,
+  segmentCurveOffset,
+  shotSegment,
+  shotSwingProgress,
+  type SegmentPlan,
+} from "./segments.js";
 import { idleBob, surfaceOffset } from "./water.js";
 
 /** The animation float is smaller than the still drawing, with the same proportions. */
@@ -132,22 +137,52 @@ export function fallContext(rig: Rig): FallContext {
   };
 }
 
+export function segmentPlanFor(rig: Rig): SegmentPlan {
+  return planSegments(rig.shot, {
+    depthMm: rig.depthMm,
+    pattern: rig.pattern,
+    mainlineMm: rig.mainline.diameterMm,
+    hooklengthMm: rig.hooklength.lengthMm,
+    hooklengthLineMm: rig.hooklength.line.diameterMm,
+    allowanceG: rig.allowanceG,
+  });
+}
+
+/**
+ * Wall time from the start of the fall until the lead weight is down.
+ * This is the cock window. Droppers and the hooklength keep moving after it.
+ */
 export function cockMsFor(rig: Rig): number {
-  const plan = planFall(rig.shot, rig.depthMm, rig.pattern, fallContext(rig));
+  const segments = segmentPlanFor(rig);
   const lead = leadShot(rig.shot, rig.pattern);
   const reach = lead ? bulkReach(rig.depthMm, lead.positionMm) : 0.45;
-  return cockDurationMs(bandForDepth(rig.depthMm)) * plan.durationScale * cockDelayScale(reach);
+  // Reach still softens a high bulk and firms a low one, without stretching
+  // the bulk window past the terminal-velocity settle band.
+  return segments.bulkSettleMs * (0.92 + (cockDelayScale(reach) - 1) * 0.12);
+}
+
+/** Full intro including the slow hooklength flutter after the float has cocked. */
+export function fallDurationMs(rig: Rig): number {
+  const segments = segmentPlanFor(rig);
+  return Math.max(segments.totalFallMs, cockMsFor(rig) + SETTLE_MS);
+}
+
+export function introDurationFor(rig: Rig): number {
+  return LAID_MS + fallDurationMs(rig);
 }
 
 export function cockTimingFor(rig: Rig, pxPerMm: number): CockTiming {
   const plan = planFall(rig.shot, rig.depthMm, rig.pattern, fallContext(rig));
+  const segments = segmentPlanFor(rig);
+  const cockMs = cockMsFor(rig);
   return cockTiming({
     depthMm: rig.depthMm,
     shot: rig.shot,
     pattern: rig.pattern,
     plan,
-    cockMs: cockMsFor(rig),
+    cockMs,
     pxPerMm,
+    bulkSettleMs: segments.bulkSettleMs,
   });
 }
 
@@ -219,9 +254,9 @@ function lineThrough(
  */
 export function poseAt(input: PoseInput): AnimationPose {
   const { rig, scene, reducedMotion } = input;
-  const plan: FallPlan = planFall(rig.shot, rig.depthMm, rig.pattern, fallContext(rig));
+  const plan = planFall(rig.shot, rig.depthMm, rig.pattern, fallContext(rig));
+  const segments = segmentPlanFor(rig);
   const cockMs = cockMsFor(rig);
-  const intro: IntroPose = introAt(input.elapsedMs, bandForDepth(rig.depthMm), reducedMotion, cockMs);
   const lead = leadShot(rig.shot, rig.pattern);
   const timing = cockTiming({
     depthMm: rig.depthMm,
@@ -230,12 +265,14 @@ export function poseAt(input: PoseInput): AnimationPose {
     plan,
     cockMs,
     pxPerMm: scene.pxPerMm,
+    bulkSettleMs: segments.bulkSettleMs,
   });
+  const fallMs = reducedMotion ? segments.totalFallMs : Math.max(0, input.elapsedMs - LAID_MS);
   const bulkProgress = reducedMotion
     ? 1
     : lead
-      ? shotProgress(intro.fall, motionFor(plan, lead.id))
-      : intro.fall;
+      ? shotSwingProgress(segments, lead.id, fallMs)
+      : shotSwingProgress(segments, segments.shots[0]?.id ?? "", fallMs);
   const cock = cockPoseAt(input.elapsedMs, reducedMotion, timing, bulkProgress);
 
   const settledTop = scene.floatTop;
@@ -261,8 +298,9 @@ export function poseAt(input: PoseInput): AnimationPose {
   // Start the laid float left of the settled line so the stem and the trailing string both fit.
   const laidX = scene.lineX - scene.float.stemLength * 0.42;
   let floatX = lerp(laidX, scene.lineX, heightBlend);
-  const phase: MotionPhase =
-    !reducedMotion && cock.phase === "settled" && intro.fall < 0.995 ? "settling" : cock.phase;
+  const hookFall = reducedMotion ? 1 : hookSwingProgress(segments, fallMs);
+  // The float caption follows the bulk cock, not the slow hooklength.
+  const phase: MotionPhase = cock.phase;
   let bob = 0;
 
   if (phase === "settled" && input.playing && !reducedMotion) {
@@ -288,13 +326,6 @@ export function poseAt(input: PoseInput): AnimationPose {
   const trailRoom = Math.max(40, scene.width - 16 - (stemTip.x + 12));
   const laidScale = Math.min(0.22, trailRoom / Math.max(rig.depthMm, 1));
 
-  const leadProgress = done
-    ? 1
-    : shots.reduce((best, shot) => {
-        if (shot.group !== "bulk" && shot.group !== "olivette") return best;
-        return Math.max(best, shotProgress(intro.fall, motionFor(plan, shot.id)));
-      }, 0);
-
   const shotPoses: ShotPose[] = shots.map((shot, index) => {
     const settled = {
       x: scene.lineX + (floatX - scene.lineX),
@@ -306,20 +337,23 @@ export function poseAt(input: PoseInput): AnimationPose {
       x: stemTip.x + 10 + fromFloat * laidScale,
       y: scene.waterY + 2,
     };
-    if (done) return { id: shot.id, x: settled.x, y: settled.y };
-    const motion = motionFor(plan, shot.id);
-    const progress = shotProgress(intro.fall, motion);
-    // The lead weight swings on an arc from the surface. Trailing shot follow
-    // that line, and stay nearer the surface until their own fall starts.
+    const progress = done ? 1 : shotSwingProgress(segments, shot.id, fallMs);
+    if (done || progress >= 0.98) return { id: shot.id, x: settled.x, y: settled.y };
+    const seg = shotSegment(segments, shot.id);
+    const straighten =
+      shot.group === "olivette" || shot.group === "bulk" ? 0.72 : shot.group === "strung" ? 0.12 : 0.28;
+    // Each shot swings on its own arc. Droppers and strung shot stay out longer than the bulk.
     const arc = pendulumPoint(laid, settled, progress);
-    const bow = curveOffset(intro.fall, motion, plan.curve, index, shots.length) * 0.45;
+    const bow = segmentCurveOffset(progress, straighten, segments.curve, index, shots.length) * 0.45;
     const strungBow =
       shot.group === "strung" && shots.length > 1
-        ? Math.sin((index / (shots.length - 1)) * Math.PI) * plan.curve * (1 - progress)
+        ? Math.sin((index / (shots.length - 1)) * Math.PI) * segments.curve * (1 - progress)
         : 0;
+    // A little extra sideways hold while this segment's angle is still open.
+    const flare = seg ? remainingFlare(progress) : 0;
     return {
       id: shot.id,
-      x: arc.x + bow + strungBow,
+      x: arc.x + bow + strungBow + flare * Math.max(0, laid.x - settled.x) * 0.08,
       y: arc.y,
     };
   });
@@ -334,7 +368,7 @@ export function poseAt(input: PoseInput): AnimationPose {
         7,
         shotY(scene, rig, item.positionMm) - shotY(scene, rig, aboveItem.positionMm),
       );
-      const itemProgress = shotProgress(intro.fall, motionFor(plan, item.id));
+      const itemProgress = shotSwingProgress(segments, item.id, fallMs);
       // Early in the swing the string is still in the upper layer, so the gaps stay short.
       const opened = 0.16 + 0.84 * itemProgress;
       const gap = Math.max(4, settledGap * opened);
@@ -348,7 +382,11 @@ export function poseAt(input: PoseInput): AnimationPose {
   }
 
   // Round the falling chain so neighbouring shot sit on one arc, not a hinge.
-  if (!done && (phase === "cocking" || phase === "settling") && shotPoses.length > 1) {
+  const chainStillOpen = shotPoses.some((shot, index) => {
+    const item = shots[index];
+    return item ? shotSwingProgress(segments, item.id, fallMs) < 0.96 : false;
+  });
+  if (!done && chainStillOpen && shotPoses.length > 1) {
     const xs = shotPoses.map((shot) => shot.x);
     for (let i = 0; i < shotPoses.length; i += 1) {
       const prev = xs[i - 1] ?? stemTip.x + 8;
@@ -381,23 +419,40 @@ export function poseAt(input: PoseInput): AnimationPose {
     x: stemTip.x + 10 + hookFromFloat * laidScale,
     y: scene.waterY + 3,
   };
-  const hookFall = done ? 1 : hookProgress(intro.fall, plan.hookLag);
   const lastShot = shotPoses[shotPoses.length - 1];
-  const hookArc = pendulumPoint(hookLaid, hookSettled, hookFall);
-  const hook = {
-    x: hookArc.x,
-    y: Math.max(hookArc.y, (lastShot?.y ?? hookLaid.y) + 12) + (done ? 0 : dip * 0.18),
-  };
   const joinSettled = {
     x: hookSettled.x,
     y: shotY(scene, rig, rig.hooklength.lengthMm) + bob,
   };
   const joinLaid = { x: hookLaid.x - 8, y: scene.waterY + 3 };
-  const joinArc = pendulumPoint(joinLaid, joinSettled, hookFall);
-  const join = {
+  const joinProgress = done ? 1 : joinSwingProgress(segments, fallMs);
+  const joinArc = pendulumPoint(joinLaid, joinSettled, joinProgress);
+  let join = {
     x: joinArc.x,
     y: Math.max(joinArc.y, (lastShot?.y ?? joinLaid.y) + 6) + (done ? 0 : dip * 0.18),
   };
+
+  let hook: Point;
+  if (done || hookFall >= 0.98) {
+    hook = { x: hookSettled.x, y: hookSettled.y };
+    join = { x: joinSettled.x, y: Math.min(joinSettled.y, hook.y - 8) };
+  } else if (fallMs <= 0) {
+    hook = {
+      x: Math.max(hookLaid.x, (lastShot?.x ?? hookLaid.x) + 14),
+      y: Math.max(hookLaid.y, (lastShot?.y ?? hookLaid.y) + 12),
+    };
+  } else {
+    const hookTarget = pendulumPoint(hookLaid, hookSettled, hookFall);
+    const leader = lastShot ?? join;
+    const trailLag = !segments.hasUnshottedHooklength
+      ? 0.05
+      : hookTrailLag(fallMs, segments.hookSettleMs, segments.bulkSettleMs);
+    const lagged = lagBehind(leader, hookTarget, trailLag);
+    hook = {
+      x: lagged.x,
+      y: Math.max(lagged.y, (lastShot?.y ?? hookLaid.y) + 12, join.y + 8) + dip * 0.18,
+    };
+  }
   if (join.y > hook.y - 8) join.y = hook.y - 8;
 
   const bristleTip = rotate({ x: floatX, y: floatTop }, pivot, rotationDeg);
@@ -413,13 +468,16 @@ export function poseAt(input: PoseInput): AnimationPose {
 
   const right = scene.width - 12;
   const trail = [...shotPoses, join, hook];
-  const trailMax = Math.max(...trail.map((point) => point.x), stemTip.x);
-  if (trailMax > right) {
-    const trailMin = stemTip.x + 4;
-    const span = Math.max(1, trailMax - trailMin);
-    const fit = Math.max(8, right - trailMin);
-    for (const point of trail) {
-      point.x = trailMin + ((point.x - trailMin) / span) * fit;
+  // Once everything has settled onto the vertical, leave the x positions alone.
+  if (!(done || hookFall >= 0.98)) {
+    const trailMax = Math.max(...trail.map((point) => point.x), stemTip.x);
+    if (trailMax > right) {
+      const trailMin = stemTip.x + 4;
+      const span = Math.max(1, trailMax - trailMin);
+      const fit = Math.max(8, right - trailMin);
+      for (const point of trail) {
+        point.x = trailMin + ((point.x - trailMin) / span) * fit;
+      }
     }
   }
 
@@ -428,15 +486,15 @@ export function poseAt(input: PoseInput): AnimationPose {
   const wave = reducedMotion || !input.playing ? 0 : 1.5;
   // The line runs along the stem, then leaves the stem tip. One stroke, so the stem
   // does not read as a second line beside the fishing line.
-  const settledLine = done || (cock.taut && intro.fall >= 0.98 && dip === 0);
+  const lineSettled = done || (hookFall >= 0.98 && dip === 0);
   const linePath = lineThrough(
     [stemTop, stemTip, ...shotPoses, join, hook],
     scene.waterY,
     input.waterPhase,
     wave,
     {
-      settled: settledLine,
-      fall: intro.fall,
+      settled: lineSettled,
+      fall: Math.min(1, Math.max(bulkProgress, hookFall * 0.55)),
       lineMm: (rig.mainline.diameterMm + rig.hooklength.line.diameterMm) / 2,
       hooklengthMm: rig.hooklength.lengthMm,
     },
@@ -462,6 +520,10 @@ export function poseAt(input: PoseInput): AnimationPose {
     captionPhase: phase,
     cockMs,
   };
+}
+
+function remainingFlare(progress: number): number {
+  return Math.max(0, 1 - progress);
 }
 
 export function floatTransform(pose: AnimationPose): string {
