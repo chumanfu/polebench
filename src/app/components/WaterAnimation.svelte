@@ -40,8 +40,8 @@
 
   const caption = $derived.by(() => {
     if (pose.phase === "laid") return "Laid on the water. The float is not upright yet.";
-    if (pose.phase === "cocking") return "Cocking. Heavier shot fall first, and the line curves between them.";
-    if (pose.phase === "settling") return "Settling to the cocked tip.";
+    if (pose.phase === "cocking") return "Cocking. The bulk swings down, and the float stays tilted until the line pulls taut.";
+    if (pose.phase === "settling") return "The line has pulled taut. The float dips, then settles.";
     return formatState(buoyancy.state, buoyancy.gramsShortG, buoyancy.gramsOverG);
   });
 
