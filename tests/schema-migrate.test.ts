@@ -8,10 +8,11 @@ function suggested() {
 }
 
 describe("schema migration", () => {
-  it("writes schema version 2 with a suggested snapshot", () => {
+  it("writes schema version 3 with swim depth and a suggested snapshot", () => {
     const rig = suggested();
     expect(rig.schemaVersion).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(2);
+    expect(SCHEMA_VERSION).toBe(3);
+    expect(rig.swimDepthMm).toBe(rig.depthMm);
     expect(rig.manualOverride).toBe(false);
     expect(rig.suggestedShot?.length).toBe(rig.shot.length);
   });
@@ -25,9 +26,11 @@ describe("schema migration", () => {
     };
     delete (legacy as { suggestedShot?: unknown }).suggestedShot;
     delete (legacy as { manualOverride?: unknown }).manualOverride;
+    delete (legacy as { swimDepthMm?: unknown }).swimDepthMm;
     const migrated = migrateRig(legacy);
     expect(migrated).not.toBeNull();
-    expect(migrated?.schemaVersion).toBe(2);
+    expect(migrated?.schemaVersion).toBe(3);
+    expect(migrated?.swimDepthMm).toBe(current.depthMm);
     expect(migrated?.manualOverride).toBe(true);
     expect(migrated?.suggestedShot).toEqual([]);
     expect(migrated?.shot.map((item) => [item.id, item.positionMm, item.weightG])).toEqual(
@@ -37,8 +40,17 @@ describe("schema migration", () => {
     expect(migrated?.shotScaleId).toBe(current.shotScaleId);
   });
 
+  it("migrates a version-2 rig by defaulting swim depth to fishing depth", () => {
+    const current = suggested();
+    const legacy = { ...current, schemaVersion: 2 };
+    delete (legacy as { swimDepthMm?: unknown }).swimDepthMm;
+    const migrated = migrateRig(legacy);
+    expect(migrated?.schemaVersion).toBe(3);
+    expect(migrated?.swimDepthMm).toBe(current.depthMm);
+  });
+
   it("refuses a newer schema", () => {
     const current = suggested();
-    expect(migrateRig({ ...current, schemaVersion: 3 })).toBeNull();
+    expect(migrateRig({ ...current, schemaVersion: 4 })).toBeNull();
   });
 });

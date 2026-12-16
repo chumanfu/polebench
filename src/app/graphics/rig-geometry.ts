@@ -299,22 +299,26 @@ export function buildScene(rig: Rig, width = 360): RigScene {
   const readable = readablePxPerMm(rig);
   const hookMm = hookOverallMm(rig.hook);
   const hookPx = Math.max(MIN_HOOK_PX, hookMm * readable);
+  const fishingMm = Math.max(rig.depthMm, 1);
+  const swimMm = Math.max(rig.swimDepthMm ?? rig.depthMm, fishingMm);
+  const belowHookMm = Math.max(0, swimMm - fishingMm);
+  const columnMm = fishingMm + belowHookMm;
   const availableLine = MAX_SCENE_HEIGHT - SKY_PX - BED_PX - hookPx - 18;
   const preferredLine = PREFERRED_SCENE_HEIGHT - SKY_PX - BED_PX - hookPx - 18;
-  const fit = availableLine / Math.max(rig.depthMm, 1);
-  const depthAtReadable = Math.max(rig.depthMm, 1) * readable;
+  const fit = availableLine / columnMm;
+  const columnAtReadable = columnMm * readable;
   const fitsAtReadable = fit + 1e-6 >= readable;
-  const fitsPreferred = depthAtReadable <= preferredLine + 1e-6;
+  const fitsPreferred = columnAtReadable <= preferredLine + 1e-6;
   // A short rig can take the fitting scale, capped so a 6 in depth does not
   // enlarge the float past a phone-readable size. Parts stay in proportion.
-  // A longer rig prefers a compact break over filling the max card with empty water.
+  // A longer swim or fishing length prefers a compact break over filling the max card.
   let pxPerMm = fitsAtReadable && fitsPreferred ? Math.min(fit, 0.92) : readable;
   let useBreak = !(fitsAtReadable && fitsPreferred);
   let chosen: { fromMm: number; toMm: number } | null = null;
   if (useBreak) {
     chosen = chooseCompactBreak(rig, buoyancy);
     if (!chosen) {
-      // No empty span can hold the omitted length. Fit the full depth on one smaller scale.
+      // No empty span can hold the omitted length. Fit the full column on one smaller scale.
       useBreak = false;
       pxPerMm = Math.min(pxPerMm, fit);
     }
@@ -328,7 +332,7 @@ export function buildScene(rig: Rig, width = 360): RigScene {
   let lineBreak: LineBreak | null = null;
   let hookY: number;
   if (useBreak && chosen) {
-    const yTop = waterY + (rig.depthMm - chosen.fromMm) * pxPerMm;
+    const yTop = waterY + (fishingMm - chosen.fromMm) * pxPerMm;
     const yBottom = yTop + BREAK_GAP_PX;
     hookY = yBottom + chosen.toMm * pxPerMm;
     lineBreak = {
@@ -340,13 +344,14 @@ export function buildScene(rig: Rig, width = 360): RigScene {
       gapPx: BREAK_GAP_PX,
     };
   } else {
-    hookY = waterY + rig.depthMm * pxPerMm;
+    hookY = waterY + fishingMm * pxPerMm;
   }
   const fullLength = lineBreak === null;
 
   const hookDraw = Math.max(MIN_HOOK_PX, hookMm * pxPerMm);
   const hookScale = hookDrawScale(rig.hook, pxPerMm, MIN_HOOK_PX);
-  const bedY = hookY + hookDraw + 16;
+  // Bed sits at swim depth. Extra water below the hook when fishing up in the water.
+  const bedY = hookY + hookDraw + 16 + belowHookMm * pxPerMm;
   const height = Math.max(bedY + BED_PX, waterY + 180);
   const lineX = width * 0.4;
   const mapper = { waterY, hookY, pxPerMm, lineBreak };
@@ -367,11 +372,11 @@ export function buildScene(rig: Rig, width = 360): RigScene {
 
   const depthTicks = [0, 0.25, 0.5, 0.75, 1]
     .map((fraction) => {
-      const positionMm = rig.depthMm * (1 - fraction);
+      const positionMm = fishingMm * (1 - fraction);
       return {
         positionMm,
-        y: positionY(mapper, rig.depthMm, positionMm),
-        label: fraction === 0 ? "0" : fraction === 1 ? "depth" : "",
+        y: positionY(mapper, fishingMm, positionMm),
+        label: fraction === 0 ? "0" : fraction === 1 ? "fishing" : "",
       };
     })
     .filter((tick) => {
@@ -380,6 +385,10 @@ export function buildScene(rig: Rig, width = 360): RigScene {
       return tick.positionMm >= lineBreak.fromMm || tick.positionMm <= lineBreak.toMm;
     })
     .map(({ y, label }) => ({ y, label }));
+
+  if (belowHookMm > 1) {
+    depthTicks.push({ y: bedY - 8, label: "swim" });
+  }
 
   return {
     width,

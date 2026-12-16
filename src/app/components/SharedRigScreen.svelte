@@ -62,7 +62,11 @@
       <dd>{rig.hook.size}{#if rig.hook.pattern} · {rig.hook.pattern}{/if} · {rig.hook.barb}</dd>
     </div>
     <div>
-      <dt>Depth</dt>
+      <dt>Swim depth</dt>
+      <dd>{formatLength(rig.swimDepthMm, rig.displayUnit)}</dd>
+      <dt>Main line depth</dt>
+      <dd>{formatLength(rig.depthMm - rig.hooklength.lengthMm, rig.displayUnit)}</dd>
+      <dt>Total fishing length</dt>
       <dd>{formatLength(rig.depthMm, rig.displayUnit)}</dd>
     </div>
     <div>

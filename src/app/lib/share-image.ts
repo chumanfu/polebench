@@ -56,7 +56,7 @@ export async function renderShareImage(rig: Rig, diagram: SVGSVGElement | null):
     `Float ${formatGrams(rig.float.capacityG, 3)}${rig.float.rating ? ` · rating ${rig.float.rating}` : ""}`,
     `Mainline ${rig.mainline.diameterMm} mm · hooklength ${formatLength(rig.hooklength.lengthMm, rig.displayUnit)} of ${rig.hooklength.line.diameterMm} mm`,
     `Hook ${rig.hook.size}${rig.hook.pattern ? ` · ${rig.hook.pattern}` : ""} · ${rig.hook.barb}`,
-    `Depth ${formatLength(rig.depthMm, rig.displayUnit)} · ${patternLabel(rig.pattern)}`,
+    `Swim ${formatLength(rig.swimDepthMm, rig.displayUnit)} · fishing ${formatLength(rig.depthMm, rig.displayUnit)} · ${patternLabel(rig.pattern)}`,
     formatState(buoyancy.state, buoyancy.gramsShortG, buoyancy.gramsOverG),
   ];
   if (rig.notes?.bait) lines.push(`Bait: ${rig.notes.bait}`);

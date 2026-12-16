@@ -30,9 +30,15 @@ export function migrateRig(value: unknown): Rig | null {
   const manualOverride =
     version < 2 ? row.pattern === "edited" : Boolean(row.manualOverride);
 
+  const depthMm = typeof row.depthMm === "number" && Number.isFinite(row.depthMm) ? row.depthMm : Number.NaN;
+  const swimDepthMm =
+    typeof row.swimDepthMm === "number" && Number.isFinite(row.swimDepthMm) ? row.swimDepthMm : depthMm;
+
   return {
     ...(row as Rig),
     schemaVersion: SCHEMA_VERSION,
+    depthMm,
+    swimDepthMm,
     shot,
     suggestedShot: suggested,
     manualOverride,

@@ -49,9 +49,14 @@ export interface RigForm {
   hookPatternText: string;
   hookSizeText: string;
   barb: BarbState;
+  /** Mainline depth: float to hooklength join. */
   depthFeet: string;
   depthInches: string;
   depthMetres: string;
+  /** Swim depth: surface to bed. */
+  swimFeet: string;
+  swimInches: string;
+  swimMetres: string;
   pattern: PatternId;
   dropperCountText: string;
   strungGapCustom: boolean;
@@ -74,7 +79,10 @@ export interface FormParse {
   needsOlivetteGrams: boolean;
   needsDropperChoice: boolean;
   capacityG: number | null;
+  /** Total fishing length (mainline + hooklength). */
   depthMm: number | null;
+  swimDepthMm: number | null;
+  mainlineDepthMm: number | null;
 }
 
 export function emptyForm(unit: DisplayUnit = "ft-in"): RigForm {
@@ -100,8 +108,11 @@ export function emptyForm(unit: DisplayUnit = "ft-in"): RigForm {
     hookSizeText: "16",
     barb: "barbless",
     depthFeet: "4",
-    depthInches: "6",
-    depthMetres: "1.37",
+    depthInches: "0",
+    depthMetres: "1.22",
+    swimFeet: "6",
+    swimInches: "0",
+    swimMetres: "1.83",
     pattern: "bulk-plus-droppers",
     dropperCountText: "2",
     strungGapCustom: false,
@@ -204,8 +215,11 @@ export function parseForm(form: RigForm): FormParse {
   if (capacity.status === "grams") capacityG = capacity.capacityG;
   else errors.push({ field: "float.capacityG", message: capacity.message });
 
-  const depthMm = parseLengthMm(form.displayUnit, form.depthFeet, form.depthInches, form.depthMetres);
+  const mainlineDepth = parseLengthMm(form.displayUnit, form.depthFeet, form.depthInches, form.depthMetres);
+  const swimDepthMm = parseLengthMm(form.displayUnit, form.swimFeet, form.swimInches, form.swimMetres);
   const lengthMm = hooklengthMm(form);
+  const depthMm =
+    Number.isFinite(mainlineDepth) && Number.isFinite(lengthMm) ? mainlineDepth + lengthMm : Number.NaN;
   const main = mainlineDiameter(form);
   const hookLine = hookline(form);
   const hookSize = numberOrNaN(form.hookSizeText);
@@ -237,6 +251,7 @@ export function parseForm(form: RigForm): FormParse {
       ...(form.hookEntry === "library" ? { libraryId: form.hookPatternId } : {}),
     },
     depthMm,
+    swimDepthMm,
     pattern: form.pattern,
     displayUnit: form.displayUnit,
     ...(form.name.trim() ? { name: form.name.trim() } : {}),
@@ -302,6 +317,9 @@ export function parseForm(form: RigForm): FormParse {
 
   const uniqueErrors = dedupe(errors);
   const ok = uniqueErrors.length === 0 && capacityG !== null;
+  const mainlineDepthMm = Number.isFinite(mainlineDepth) ? mainlineDepth : null;
+  const swimOut = Number.isFinite(swimDepthMm) ? swimDepthMm : null;
+  const fishingOut = Number.isFinite(depthMm) ? depthMm : null;
   if (!ok) {
     return {
       ok: false,
@@ -310,7 +328,9 @@ export function parseForm(form: RigForm): FormParse {
       needsOlivetteGrams,
       needsDropperChoice,
       capacityG,
-      depthMm: Number.isFinite(depthMm) ? depthMm : null,
+      depthMm: fishingOut,
+      swimDepthMm: swimOut,
+      mainlineDepthMm,
     };
   }
 
@@ -322,7 +342,9 @@ export function parseForm(form: RigForm): FormParse {
     needsOlivetteGrams,
     needsDropperChoice,
     capacityG,
-    depthMm,
+    depthMm: fishingOut,
+    swimDepthMm: swimOut,
+    mainlineDepthMm,
   };
 }
 
@@ -349,7 +371,7 @@ export function defaultStrungGapMm(): number {
 }
 
 export function formFromRig(rig: Rig, previous?: RigForm): RigForm {
-  const form = previous ? { ...previous } : emptyForm(rig.displayUnit);
+  const form = { ...emptyForm(rig.displayUnit), ...(previous ?? {}) };
   form.displayUnit = rig.displayUnit;
   form.name = rig.name ?? "";
   form.bait = rig.notes?.bait ?? "";
@@ -378,13 +400,14 @@ export function formFromRig(rig: Rig, previous?: RigForm): RigForm {
   if (rig.patternOptions.droppersBelowOlivette === false) form.droppersBelowOlivette = "no";
   const olivette = rig.shot.find((item) => item.group === "olivette");
   if (olivette?.olivetteMarkingG !== undefined) form.olivetteGramsText = String(olivette.olivetteMarkingG);
-  fillLengthFields(form, "depth", rig.depthMm);
+  fillLengthFields(form, "depth", Math.max(0, rig.depthMm - rig.hooklength.lengthMm));
+  fillLengthFields(form, "swim", rig.swimDepthMm);
   fillLengthFields(form, "hooklength", rig.hooklength.lengthMm);
   if (rig.patternOptions.strungGapMm !== undefined) fillLengthFields(form, "strung", rig.patternOptions.strungGapMm);
   return form;
 }
 
-function fillLengthFields(form: RigForm, which: "depth" | "hooklength" | "strung", mm: number): void {
+function fillLengthFields(form: RigForm, which: "depth" | "swim" | "hooklength" | "strung", mm: number): void {
   const feetInches = (() => {
     const totalInches = mm / 25.4;
     let feet = Math.floor(totalInches / 12);
@@ -400,6 +423,10 @@ function fillLengthFields(form: RigForm, which: "depth" | "hooklength" | "strung
     form.depthFeet = String(feetInches.feet);
     form.depthInches = String(feetInches.inches);
     form.depthMetres = metres;
+  } else if (which === "swim") {
+    form.swimFeet = String(feetInches.feet);
+    form.swimInches = String(feetInches.inches);
+    form.swimMetres = metres;
   } else if (which === "hooklength") {
     form.hooklengthFeet = String(feetInches.feet);
     form.hooklengthInches = String(feetInches.inches);

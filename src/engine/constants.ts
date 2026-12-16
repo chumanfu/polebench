@@ -47,8 +47,11 @@ export const SHALLOW_LETTER_BAN_MAX_G = 0.3;
 
 export const SHOT_SCALE_ID = "starter-library-chart-weights";
 
-/** Version 2 stores a manual shot override and the last suggested placement. */
-export const SCHEMA_VERSION = 2;
+/**
+ * Version 2 stores a manual shot override and the last suggested placement.
+ * Version 3 adds swim depth, separate from fishing depth (float to hook).
+ */
+export const SCHEMA_VERSION = 3;
 
 /** Drag and keyboard snap on a feet-and-inches rig. */
 export const SNAP_INCH_MM = MM_PER_INCH / 4;

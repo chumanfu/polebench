@@ -98,13 +98,15 @@ describe("local persistence", () => {
       };
       delete (legacy.rig as { suggestedShot?: unknown }).suggestedShot;
       delete (legacy.rig as { manualOverride?: unknown }).manualOverride;
+      delete (legacy.rig as { swimDepthMm?: unknown }).swimDepthMm;
       tx.objectStore("rigs").put(legacy);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
     db.close();
     const listed = await listSavedRigs();
-    expect(listed[0]?.rig.schemaVersion).toBe(2);
+    expect(listed[0]?.rig.schemaVersion).toBe(3);
+    expect(listed[0]?.rig.swimDepthMm).toBe(listed[0]?.rig.depthMm);
     expect(listed[0]?.rig.manualOverride).toBe(true);
     expect(listed[0]?.rig.shot.length).toBe(saved.rig.shot.length);
   });

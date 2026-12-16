@@ -75,6 +75,8 @@ interface CompactRig {
   hl: HooklengthInput;
   hk: HookInput;
   d: number;
+  /** Swim depth. Absent on older shares; decode falls back to fishing depth. */
+  sd?: number;
   p: PatternName;
   sp?: string;
   po: PatternOptions;
@@ -126,6 +128,7 @@ export function compactShareRig(rig: Rig, includeNotes = false): CompactRig {
     hl: { lengthMm: current.hooklength.lengthMm, line: { ...current.hooklength.line } },
     hk: { ...current.hook },
     d: current.depthMm,
+    sd: current.swimDepthMm,
     p: current.pattern,
     po: { ...current.patternOptions },
     s: current.shot.map(compactShot),
@@ -322,7 +325,7 @@ function readNotes(value: unknown): RigNotes | null | undefined {
 export function rigFromCompact(value: unknown): Rig | null {
   const row = asRecord(value);
   if (!row) return null;
-  if (row.v !== 1 && row.v !== SCHEMA_VERSION) return null;
+  if (typeof row.v !== "number" || row.v < 1 || row.v > SCHEMA_VERSION) return null;
   if (typeof row.n !== "string") return null;
   const float = readFloat(row.f);
   const mainline = readLine(row.ml);
@@ -360,6 +363,7 @@ export function rigFromCompact(value: unknown): Rig | null {
     hooklength,
     hook,
     depthMm: row.d,
+    swimDepthMm: typeof row.sd === "number" && Number.isFinite(row.sd) ? row.sd : row.d,
     pattern: row.p as PatternName,
     patternOptions,
     shot,
