@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { emptyForm } from "../src/app/lib/form.js";
+import { emptyForm, parseForm } from "../src/app/lib/form.js";
 import {
   deleteSavedRig,
   duplicateSavedRig,
@@ -17,6 +17,35 @@ import { createSession, markSaved, startNewRig, suggestFromForm, updateForm } fr
 describe("local persistence", () => {
   beforeEach(async () => {
     indexedDB.deleteDatabase("polebench");
+  });
+
+  it("loads a pre-v3 session that lacks swim form fields without crashing", async () => {
+    const session = suggestFromForm(updateForm(startNewRig(createSession()), emptyForm()));
+    const legacyForm = { ...session.form } as Record<string, unknown>;
+    delete legacyForm.swimFeet;
+    delete legacyForm.swimInches;
+    delete legacyForm.swimMetres;
+    const legacyRig = session.rig
+      ? (() => {
+          const row = { ...session.rig, schemaVersion: 2 } as Record<string, unknown>;
+          delete row.swimDepthMm;
+          return row;
+        })()
+      : null;
+    await saveSession({
+      ...session,
+      form: legacyForm as unknown as typeof session.form,
+      rig: legacyRig as unknown as typeof session.rig,
+    });
+
+    const loaded = await loadSession();
+    expect(loaded).not.toBeNull();
+    expect(loaded?.form.swimFeet).toBeDefined();
+    expect(loaded?.form.swimInches).toBeDefined();
+    expect(loaded?.form.swimMetres).toBeDefined();
+    expect(loaded?.rig?.swimDepthMm).toBe(loaded?.rig?.depthMm);
+    expect(() => parseForm(loaded!.form)).not.toThrow();
+    expect(parseForm(loaded!.form).ok).toBe(true);
   });
 
   it("keeps the rig in progress and can save, list, open and delete a named rig", async () => {

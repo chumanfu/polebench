@@ -131,9 +131,14 @@ export function emptyForm(unit: DisplayUnit = "ft-in"): RigForm {
   };
 }
 
-function numberOrNaN(text: string): number {
-  if (text.trim() === "") return Number.NaN;
-  return Number(text);
+function asText(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function numberOrNaN(text: unknown): number {
+  const value = asText(text);
+  if (value.trim() === "") return Number.NaN;
+  return Number(value);
 }
 
 export function parseLengthMm(
@@ -153,8 +158,8 @@ export function resolvedCapacity(form: RigForm): ReturnType<typeof resolveCapaci
     return resolveCapacity({ capacityG: item.capacityG, ...(item.olderRating ? { rating: item.olderRating } : {}) });
   }
   if (form.floatEntry === "rating") {
-    const rating = form.ratingText.trim();
-    const grams = form.capacityText.trim() === "" ? undefined : numberOrNaN(form.capacityText);
+    const rating = asText(form.ratingText).trim();
+    const grams = asText(form.capacityText).trim() === "" ? undefined : numberOrNaN(form.capacityText);
     return resolveCapacity({
       ...(grams !== undefined && Number.isFinite(grams) ? { capacityG: grams } : {}),
       ...(rating ? { rating } : {}),
@@ -213,67 +218,79 @@ export function patternMayNeedOlivette(form: RigForm, capacityG: number | null, 
 export function parseForm(form: RigForm): FormParse {
   const errors: FieldIssue[] = [];
   const warnings: FieldIssue[] = [];
-  const capacity = resolvedCapacity(form);
+  const current = normalizeForm(form);
+  const capacity = resolvedCapacity(current);
   let capacityG: number | null = null;
   if (capacity.status === "grams") capacityG = capacity.capacityG;
   else errors.push({ field: "float.capacityG", message: capacity.message });
 
-  const mainlineDepth = parseLengthMm(form.displayUnit, form.depthFeet, form.depthInches, form.depthMetres);
-  const swimDepthMm = parseLengthMm(form.displayUnit, form.swimFeet, form.swimInches, form.swimMetres);
-  const lengthMm = hooklengthMm(form);
+  const mainlineDepth = parseLengthMm(current.displayUnit, current.depthFeet, current.depthInches, current.depthMetres);
+  const swimDepthMm = parseLengthMm(current.displayUnit, current.swimFeet, current.swimInches, current.swimMetres);
+  const lengthMm = hooklengthMm(current);
   const depthMm =
     Number.isFinite(mainlineDepth) && Number.isFinite(lengthMm) ? mainlineDepth + lengthMm : Number.NaN;
-  const main = mainlineDiameter(form);
-  const hookLine = hookline(form);
-  const hookSize = numberOrNaN(form.hookSizeText);
+  const main = mainlineDiameter(current);
+  const hookLine = hookline(current);
+  const hookSize = numberOrNaN(current.hookSizeText);
 
-  const floatSource = form.floatEntry === "library" ? "library" : "manual";
+  const floatSource = current.floatEntry === "library" ? "library" : "manual";
   const patternLabel =
-    form.hookEntry === "library" ? findHookPattern(form.hookPatternId)?.label : form.hookPatternText.trim() || undefined;
+    current.hookEntry === "library"
+      ? findHookPattern(current.hookPatternId)?.label
+      : asText(current.hookPatternText).trim() || undefined;
 
   const draft: RigDraft = {
     float: {
       source: floatSource,
       capacityG: capacityG ?? Number.NaN,
-      ...(form.floatEntry === "library" ? { libraryId: form.floatId } : {}),
-      ...(form.floatEntry === "library" && findFloat(form.floatId)?.label
-        ? { shape: findFloat(form.floatId)!.label }
+      ...(current.floatEntry === "library" ? { libraryId: current.floatId } : {}),
+      ...(current.floatEntry === "library" && findFloat(current.floatId)?.label
+        ? { shape: findFloat(current.floatId)!.label }
         : {}),
       ...(capacity.status === "grams" && capacity.rating ? { rating: capacity.rating } : {}),
-      ...(form.floatEntry === "rating" && form.ratingText.trim() && !(capacity.status === "grams" && capacity.rating)
-        ? { rating: form.ratingText.trim() }
+      ...(current.floatEntry === "rating" &&
+      asText(current.ratingText).trim() &&
+      !(capacity.status === "grams" && capacity.rating)
+        ? { rating: asText(current.ratingText).trim() }
         : {}),
     },
     mainline: main,
     hooklength: { lengthMm, line: hookLine },
     hook: {
-      source: form.hookEntry,
+      source: current.hookEntry,
       size: hookSize,
-      barb: form.barb,
+      barb: current.barb,
       ...(patternLabel ? { pattern: patternLabel } : {}),
-      ...(form.hookEntry === "library" ? { libraryId: form.hookPatternId } : {}),
+      ...(current.hookEntry === "library" ? { libraryId: current.hookPatternId } : {}),
     },
     depthMm,
     swimDepthMm,
-    pattern: form.pattern,
-    displayUnit: form.displayUnit,
-    ...(form.name.trim() ? { name: form.name.trim() } : {}),
+    pattern: current.pattern,
+    displayUnit: current.displayUnit,
+    ...(asText(current.name).trim() ? { name: asText(current.name).trim() } : {}),
   };
 
   const patternOptions: RigDraft["patternOptions"] = {};
-  const dropperCount = numberOrNaN(form.dropperCountText);
+  const dropperCount = numberOrNaN(current.dropperCountText);
   if (Number.isInteger(dropperCount) && dropperCount >= 1) patternOptions.dropperCount = dropperCount;
-  if (form.pattern === "strung" && form.strungGapCustom) {
-    patternOptions.strungGapMm = parseLengthMm(form.displayUnit, form.strungFeet, form.strungInches, form.strungMetres);
+  if (current.pattern === "strung" && current.strungGapCustom) {
+    patternOptions.strungGapMm = parseLengthMm(
+      current.displayUnit,
+      current.strungFeet,
+      current.strungInches,
+      current.strungMetres,
+    );
   }
-  if (form.droppersBelowOlivette === "yes") patternOptions.droppersBelowOlivette = true;
-  if (form.droppersBelowOlivette === "no") patternOptions.droppersBelowOlivette = false;
+  if (current.droppersBelowOlivette === "yes") patternOptions.droppersBelowOlivette = true;
+  if (current.droppersBelowOlivette === "no") patternOptions.droppersBelowOlivette = false;
   draft.patternOptions = patternOptions;
 
-  if (form.bait.trim() || form.venue.trim()) {
+  const bait = asText(current.bait).trim();
+  const venue = asText(current.venue).trim();
+  if (bait || venue) {
     draft.notes = {
-      ...(form.bait.trim() ? { bait: form.bait.trim() } : {}),
-      ...(form.venue.trim() ? { venue: form.venue.trim() } : {}),
+      ...(bait ? { bait } : {}),
+      ...(venue ? { venue } : {}),
     };
   }
 
@@ -281,18 +298,18 @@ export function parseForm(form: RigForm): FormParse {
   errors.push(...validation.errors);
   warnings.push(...validation.warnings);
 
-  if (form.pattern === "bulk-plus-droppers" && !(Number.isInteger(dropperCount) && dropperCount >= 1)) {
+  if (current.pattern === "bulk-plus-droppers" && !(Number.isInteger(dropperCount) && dropperCount >= 1)) {
     errors.push({ field: "patternOptions.dropperCount", message: "Enter a dropper count of at least 1." });
   }
 
-  if (form.pattern === "strung" && form.strungGapCustom) {
+  if (current.pattern === "strung" && current.strungGapCustom) {
     const gap = patternOptions.strungGapMm ?? Number.NaN;
     if (!(gap > 0)) errors.push({ field: "patternOptions.strungGapMm", message: "Strung gap must be greater than 0." });
   }
 
-  const needsOlivetteGrams = patternMayNeedOlivette(form, capacityG, Number.isFinite(depthMm) ? depthMm : null);
-  const grams = olivetteGrams(form);
-  const typedOlivette = form.olivetteGramsText.trim() !== "";
+  const needsOlivetteGrams = patternMayNeedOlivette(current, capacityG, Number.isFinite(depthMm) ? depthMm : null);
+  const grams = olivetteGrams(current);
+  const typedOlivette = asText(current.olivetteGramsText).trim() !== "";
   if (typedOlivette && !(grams !== undefined && grams >= OLIVETTE_MIN_G && grams <= OLIVETTE_MAX_G)) {
     errors.push({
       field: "olivette",
@@ -302,20 +319,20 @@ export function parseForm(form: RigForm): FormParse {
 
   const budgetGuess =
     capacityG !== null && Number.isFinite(capacityG) ? capacityG - 0.02 : null;
-  const locking = form.pattern === "locking-shot" ? 0.08 : 0;
+  const locking = current.pattern === "locking-shot" ? 0.08 : 0;
   const remaining =
     budgetGuess !== null && grams !== undefined ? budgetGuess - grams - locking : null;
   const needsDropperChoice =
-    (form.pattern === "olivette" || form.pattern === "locking-shot" || needsOlivetteGrams) &&
+    (current.pattern === "olivette" || current.pattern === "locking-shot" || needsOlivetteGrams) &&
     remaining !== null &&
     remaining > 0;
-  if (needsDropperChoice && form.droppersBelowOlivette === "") {
+  if (needsDropperChoice && current.droppersBelowOlivette === "") {
     errors.push({
       field: "patternOptions.droppersBelowOlivette",
       message: "Budget remains after the olivette. Choose whether droppers sit below it.",
     });
   }
-  if (needsDropperChoice && form.droppersBelowOlivette === "yes" && !(Number.isInteger(dropperCount) && dropperCount >= 1)) {
+  if (needsDropperChoice && current.droppersBelowOlivette === "yes" && !(Number.isInteger(dropperCount) && dropperCount >= 1)) {
     errors.push({ field: "patternOptions.dropperCount", message: "Droppers below an olivette need a dropper count of at least 1." });
   }
 
@@ -374,6 +391,31 @@ export function suggestOptionsFor(form: RigForm): { olivetteStepsG?: number[] } 
 
 export function defaultStrungGapMm(): number {
   return DEFAULT_STRUNG_GAP_MM;
+}
+
+/**
+ * Fill missing form fields after a schema change (e.g. pre-v3 sessions without swim depth).
+ * When a migrated rig is available, prefer rebuilding length fields from it.
+ */
+export function normalizeForm(form: Partial<RigForm> | RigForm, rig?: Rig | null): RigForm {
+  const unit = form.displayUnit === "m" || form.displayUnit === "ft-in" ? form.displayUnit : "ft-in";
+  const merged = { ...emptyForm(unit), ...form, displayUnit: unit };
+  const missingSwim =
+    form.swimFeet === undefined && form.swimInches === undefined && form.swimMetres === undefined;
+  if (rig && missingSwim) return formFromRig(rig, merged);
+  if (missingSwim) {
+    // Pre-v3 forms stored total fishing length in depth*. Swim matches that total;
+    // mainline is total minus hooklength when both parse.
+    const totalFishing = parseLengthMm(merged.displayUnit, merged.depthFeet, merged.depthInches, merged.depthMetres);
+    const hookMm = hooklengthMm(merged);
+    merged.swimFeet = merged.depthFeet;
+    merged.swimInches = merged.depthInches;
+    merged.swimMetres = merged.depthMetres;
+    if (Number.isFinite(totalFishing) && Number.isFinite(hookMm) && totalFishing > hookMm) {
+      fillLengthFields(merged, "depth", totalFishing - hookMm);
+    }
+  }
+  return merged;
 }
 
 export function formFromRig(rig: Rig, previous?: RigForm): RigForm {

@@ -1,4 +1,5 @@
 import { migrateRig, type Rig } from "../../engine/index.js";
+import { normalizeForm } from "./form.js";
 import type { BuilderSession, SavedRigRecord } from "./session.js";
 import { createSession } from "./session.js";
 
@@ -8,11 +9,13 @@ function migrateStoredRig(rig: Rig | null): Rig | null {
 }
 
 function migrateSession(session: BuilderSession): BuilderSession {
+  const rig = migrateStoredRig(session.rig);
   return {
     ...session,
-    rig: migrateStoredRig(session.rig),
-    undoStack: (session.undoStack ?? []).map((rig) => migrateRig(rig) ?? rig),
-    redoStack: (session.redoStack ?? []).map((rig) => migrateRig(rig) ?? rig),
+    form: normalizeForm(session.form ?? {}, rig),
+    rig,
+    undoStack: (session.undoStack ?? []).map((item) => migrateRig(item) ?? item),
+    redoStack: (session.redoStack ?? []).map((item) => migrateRig(item) ?? item),
   };
 }
 
