@@ -369,6 +369,13 @@ h2 {
   background: var(--bad-bg);
   color: var(--bad);
   border: 1px solid var(--bad-line);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.error li {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .ok {

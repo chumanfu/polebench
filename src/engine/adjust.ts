@@ -139,12 +139,11 @@ export function changeHooklength(
       "Hooklength length must stay greater than 0 and less than the total fishing length.",
     );
   }
-  // Growing the hooklength grows total fishing length. Raise the swim if needed.
-  const swimDepthMm = Math.max(rig.swimDepthMm, depthMm);
+  // Growing the hooklength grows total fishing length. Swim depth stays put
+  // (fishing over depth is allowed).
   const next: Rig = {
     ...rig,
     depthMm,
-    swimDepthMm,
     hooklength: { ...rig.hooklength, lengthMm },
   };
   // Positions are measured from the hook, so they stay put. Mainline depth is kept.
