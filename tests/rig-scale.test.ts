@@ -198,6 +198,20 @@ describe("still drawing scale", () => {
     expect(scene.bedY - scene.hookY).toBeLessThan(belowHook + 80);
   });
 
+  it("places the bed above the hook when fishing over depth", () => {
+    const sample = rig({
+      depthMm: feetInchesToMm(6, 0),
+      swimDepthMm: feetInchesToMm(4, 0),
+      hooklength: {
+        lengthMm: inchesToMm(4),
+        line: { source: "manual", diameterMm: 0.14 },
+      },
+      shot: [{ id: "d1", size: "No. 10", weightG: 0.04, positionMm: inchesToMm(8), group: "dropper" }],
+    });
+    const scene = buildScene(sample, 360);
+    expect(scene.bedY).toBeLessThan(scene.hookY);
+  });
+
   it("scales the hook and an olivette from their millimetre sizes", () => {
     const sample = rig({
       depthMm: feetInchesToMm(5, 0),

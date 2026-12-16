@@ -300,9 +300,11 @@ export function buildScene(rig: Rig, width = 360): RigScene {
   const hookMm = hookOverallMm(rig.hook);
   const hookPx = Math.max(MIN_HOOK_PX, hookMm * readable);
   const fishingMm = Math.max(rig.depthMm, 1);
-  const swimMm = Math.max(rig.swimDepthMm ?? rig.depthMm, fishingMm);
+  const swimMm = Math.max(rig.swimDepthMm ?? rig.depthMm, 1);
   const belowHookMm = Math.max(0, swimMm - fishingMm);
-  const columnMm = fishingMm + belowHookMm;
+  const overDepthMm = Math.max(0, fishingMm - swimMm);
+  // Fit the taller of fishing length or swim depth (over depth hangs past the bed).
+  const columnMm = Math.max(fishingMm, swimMm);
   const availableLine = MAX_SCENE_HEIGHT - SKY_PX - BED_PX - hookPx - 18;
   const preferredLine = PREFERRED_SCENE_HEIGHT - SKY_PX - BED_PX - hookPx - 18;
   const fit = availableLine / columnMm;
@@ -350,11 +352,17 @@ export function buildScene(rig: Rig, width = 360): RigScene {
 
   const hookDraw = Math.max(MIN_HOOK_PX, hookMm * pxPerMm);
   const hookScale = hookDrawScale(rig.hook, pxPerMm, MIN_HOOK_PX);
-  // Bed sits at swim depth. Extra water below the hook when fishing up in the water.
-  const bedY = hookY + hookDraw + 16 + belowHookMm * pxPerMm;
-  const height = Math.max(bedY + BED_PX, waterY + 180);
   const lineX = width * 0.4;
   const mapper = { waterY, hookY, pxPerMm, lineBreak };
+  // Bed at swim depth. Above the hook when fishing over depth; below when fishing up.
+  let bedY: number;
+  if (overDepthMm > 1e-6) {
+    const bedFromHookMm = fishingMm - swimMm;
+    bedY = positionY(mapper, fishingMm, bedFromHookMm);
+  } else {
+    bedY = hookY + hookDraw + 16 + belowHookMm * pxPerMm;
+  }
+  const height = Math.max(hookY + hookDraw + BED_PX, bedY + BED_PX, waterY + 180);
   const joinY = positionY(mapper, rig.depthMm, rig.hooklength.lengthMm);
   const floatTop = waterY - metrics.waterlineFromTip;
 
@@ -386,8 +394,8 @@ export function buildScene(rig: Rig, width = 360): RigScene {
     })
     .map(({ y, label }) => ({ y, label }));
 
-  if (belowHookMm > 1) {
-    depthTicks.push({ y: bedY - 8, label: "swim" });
+  if (Math.abs(swimMm - fishingMm) > 1) {
+    depthTicks.push({ y: overDepthMm > 0 ? bedY + 12 : bedY - 8, label: "swim" });
   }
 
   return {

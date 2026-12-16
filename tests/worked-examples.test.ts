@@ -180,8 +180,9 @@ describe("example 1 hooklength change", () => {
     expect(result.ok).toBe(true);
     expect(result.rig.hooklength.lengthMm).toBe(inchesToMm(6));
     // Mainline stays 20 in; total fishing length grows with the hooklength.
+    // Swim depth is unchanged even when fishing goes over depth.
     expect(result.rig.depthMm).toBeCloseTo(inchesToMm(26), 5);
-    expect(result.rig.swimDepthMm).toBeCloseTo(inchesToMm(26), 5);
+    expect(result.rig.swimDepthMm).toBeCloseTo(inchesToMm(24), 5);
     expect(result.rig.shot.map((item) => item.positionMm)).toEqual([25, 65, 145, 153]);
     expect(result.buoyancy.state).toBe("cocked");
   });

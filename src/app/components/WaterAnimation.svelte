@@ -178,8 +178,13 @@
       {/each}
       <text x="28" y={scene.waterY - 8} font-size="11" fill="#1a4250">0</text>
       <text x="28" y={scene.hookY - 4} font-size="11" fill="#f4fbfc">{formatLength(rig.depthMm, rig.displayUnit)}</text>
-      {#if rig.swimDepthMm > rig.depthMm + 1}
-        <text x="28" y={scene.bedY - 6} font-size="11" fill="#f4fbfc">{formatLength(rig.swimDepthMm, rig.displayUnit)}</text>
+      {#if Math.abs(rig.swimDepthMm - rig.depthMm) > 1}
+        <text
+          x="28"
+          y={rig.swimDepthMm < rig.depthMm ? scene.bedY + 14 : scene.bedY - 6}
+          font-size="11"
+          fill="#f4fbfc"
+        >{formatLength(rig.swimDepthMm, rig.displayUnit)}</text>
       {/if}
     </g>
 

@@ -41,11 +41,8 @@ export function validateRig(rig: Rig | RigDraft, options?: { requirePattern?: bo
     errors.push(
       issue("swimDepthMm", `Swim depth must be from ${DEPTH_MIN_MM} mm to ${DEPTH_MAX_MM} mm.`),
     );
-  } else if (Number.isFinite(depth) && depth > swim + 1e-6) {
-    errors.push(
-      issue("depthMm", "Total fishing length cannot be deeper than the swim."),
-    );
   }
+  // Fishing longer than the swim (over depth) is allowed.
 
   const hooklength = rig.hooklength?.lengthMm;
   if (hooklength === undefined || !Number.isFinite(hooklength)) {

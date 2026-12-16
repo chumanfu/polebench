@@ -67,6 +67,19 @@ describe("validation limits", () => {
     expect(validateRig(rig({ depthMm: 7000, hooklength: { lengthMm: 100, line: { source: "manual", diameterMm: 0.12 } } })).ok).toBe(false);
   });
 
+  it("allows fishing length deeper than the swim depth (over depth)", () => {
+    const result = validateRig(
+      rig({
+        depthMm: feetInchesToMm(6, 0),
+        swimDepthMm: feetInchesToMm(4, 0),
+        hooklength: { lengthMm: inchesToMm(4), line: { source: "manual", diameterMm: 0.14 } },
+      }),
+    );
+    expect(result.ok).toBe(true);
+    expect(result.errors.some((error) => error.field === "depthMm")).toBe(false);
+    expect(result.errors.some((error) => /swim/i.test(error.message))).toBe(false);
+  });
+
   it("warns when the hooklength is not finer than the mainline and still allows the rig", () => {
     const result = validateRig(
       rig({
