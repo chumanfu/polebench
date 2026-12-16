@@ -53,7 +53,7 @@ PWA install and the service worker need a secure context: HTTPS, or `localhost` 
 
 The builder keeps the rig in progress on the device. Named rigs can be saved, listed, opened, renamed, duplicated, saved as a second copy, and deleted with confirmation. A rig can be shared as a still image, or as a read-only link with the payload in the URL hash (`#/r/2.…`). Version-1 links still open. Viewers need no account. A damaged or newer-schema link shows an error and no partial rig. If a link would pass 1,800 characters, the app offers the image instead. The result screen includes a still-water presentation: the float lies on the water, the bulk swings down and cocks the float when that line pulls taut, then dips and settles. Droppers and the unshotted hooklength keep falling after the float has cocked, so the line does not go vertical as one piece. The settled height follows the shot on that rig. A change of pattern or shot position replays the fall. The animation is part of the app bundle, so it works offline after the first load. There are no accounts, sync, or species starter rigs in this step.
 
-Olivette gram steps are not approved. When a pattern needs an olivette, the angler types the grams. The app does not invent an olivette weight.
+Olivette sizes run from 0.2 g to 12 g. When a pattern needs an olivette, the app picks the largest library step under the budget unless the angler types a marking in that range.
 
 ## Engine API
 
@@ -79,7 +79,7 @@ The angler picks the pattern: `bulk-plus-droppers`, `bulk-only`, `strung`, `oliv
 
 The default line-and-hook allowance is 0.02 g. Pass `allowanceG` to `suggest` to use another fixed value.
 
-Olivette gram steps are not approved yet. The engine does not invent an olivette weight. Until the owner corrects the library steps, an olivette or locking-shot suggestion fails with `olivette-steps-unavailable`. The app passes the angler's typed grams as `olivetteStepsG`.
+Olivette sizes run from 0.2 g to 12 g. Suggest uses the approved library steps (`OLIVETTE_STEPS_G`) unless `olivetteStepsG` is passed. An empty `olivetteStepsG` list fails with `olivette-steps-unavailable`. The app passes a typed marking as a one-step list when the angler overrides the library pick.
 
 On a deep rig, from 0.8 g, a bulk-plus-droppers or bulk-only suggestion places the bulk as an olivette when that bulk would use shot larger than No. 8. The pattern name stays the pattern the angler picked.
 

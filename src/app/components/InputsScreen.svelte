@@ -254,10 +254,10 @@
 
   {#if parsed.needsOlivetteGrams}
     <label>
-      Olivette grams
+      Olivette grams, optional
       <input inputmode="decimal" value={form.olivetteGramsText} oninput={(event) => patch({ olivetteGramsText: event.currentTarget.value })} />
     </label>
-    <p class="warn">Olivette weight steps are not approved yet. Enter the grams printed on the olivette. The app does not invent a weight.</p>
+    <p class="muted">Leave blank to use the largest library step under the budget (0.2 g to 12 g). Or type the grams printed on the olivette.</p>
   {/if}
 
   {#if parsed.needsDropperChoice}

@@ -33,18 +33,32 @@ describe("rig form", () => {
     expect(parsed.errors.some((issue) => issue.message.includes("not in the conversion table"))).toBe(true);
   });
 
-  it("keeps Continue blocked until an olivette gram is typed", () => {
+  it("allows an olivette pattern without typing grams, using the library steps", () => {
     const form = emptyForm();
     form.pattern = "olivette";
     form.floatEntry = "grams";
     form.capacityText = "1.00";
     form.depthFeet = "8";
     form.depthInches = "0";
-    const blocked = parseForm(form);
-    expect(blocked.ok).toBe(false);
-    expect(blocked.needsOlivetteGrams).toBe(true);
-    form.olivetteGramsText = "0.80";
     form.droppersBelowOlivette = "no";
+    const parsed = parseForm(form);
+    expect(parsed.needsOlivetteGrams).toBe(true);
+    expect(parsed.ok).toBe(true);
+  });
+
+  it("rejects olivette grams outside 0.2 g to 12 g", () => {
+    const form = emptyForm();
+    form.pattern = "olivette";
+    form.floatEntry = "grams";
+    form.capacityText = "1.00";
+    form.depthFeet = "8";
+    form.depthInches = "0";
+    form.droppersBelowOlivette = "no";
+    form.olivetteGramsText = "0.1";
+    expect(parseForm(form).ok).toBe(false);
+    form.olivetteGramsText = "12.5";
+    expect(parseForm(form).ok).toBe(false);
+    form.olivetteGramsText = "0.80";
     expect(parseForm(form).ok).toBe(true);
   });
 

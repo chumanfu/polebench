@@ -1,4 +1,6 @@
 import {
+  OLIVETTE_MAX_G,
+  OLIVETTE_MIN_G,
   addShot,
   applySuggestion,
   buoyancyOf,
@@ -345,12 +347,13 @@ export function setHooklength(session: BuilderSession, lengthMm: number): Builde
 }
 
 /**
- * Olivette steps are not approved, so a placed olivette keeps a gram marking
- * the angler typed. The engine has no resize for that marking.
+ * Change the gram marking on a placed olivette. Valid markings are 0.2 g to 12 g.
  */
 export function setOlivetteGrams(session: BuilderSession, grams: number): BuilderSession {
   if (!session.rig) return withMessage(session, "There is no rig to adjust.");
-  if (!(grams > 0)) return withMessage(session, "Olivette grams must be greater than 0.");
+  if (!(grams >= OLIVETTE_MIN_G && grams <= OLIVETTE_MAX_G)) {
+    return withMessage(session, `Olivette grams must be from ${OLIVETTE_MIN_G} g to ${OLIVETTE_MAX_G} g.`);
+  }
   const olivette = session.rig.shot.find((item) => item.group === "olivette");
   if (!olivette) return withMessage(session, "This rig has no olivette to change.");
   const previous = cloneRig(session.rig);
