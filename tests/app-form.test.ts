@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyForm, parseForm, resolvedCapacity } from "../src/app/lib/form.js";
+import { emptyForm, normalizeForm, parseForm, resolvedCapacity } from "../src/app/lib/form.js";
 import { formatLength, formatState, nudgeLabel } from "../src/app/lib/format.js";
 import { feetInchesToMm } from "../src/engine/index.js";
 
@@ -72,6 +72,8 @@ describe("rig form", () => {
     form.pattern = "olivette";
     form.floatEntry = "grams";
     form.capacityText = "1.00";
+    form.swimFeet = "10";
+    form.swimInches = "0";
     form.depthFeet = "8";
     form.depthInches = "0";
     form.droppersBelowOlivette = "no";
@@ -87,6 +89,22 @@ describe("rig form", () => {
     const form = emptyForm();
     form.dropperCountText = "";
     expect(parseForm(form).ok).toBe(false);
+  });
+
+  it("parses a pre-v3 form missing swim fields without throwing", () => {
+    const legacy = { ...emptyForm() } as Record<string, unknown>;
+    delete legacy.swimFeet;
+    delete legacy.swimInches;
+    delete legacy.swimMetres;
+    legacy.depthFeet = "4";
+    legacy.depthInches = "6";
+    const normalized = normalizeForm(legacy as unknown as ReturnType<typeof emptyForm>);
+    expect(normalized.swimFeet).toBe("4");
+    expect(normalized.swimInches).toBe("6");
+    expect(() => parseForm(legacy as unknown as ReturnType<typeof emptyForm>)).not.toThrow();
+    const parsed = parseForm(legacy as unknown as ReturnType<typeof emptyForm>);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.swimDepthMm).toBeCloseTo(feetInchesToMm(4, 6), 5);
   });
 });
 
