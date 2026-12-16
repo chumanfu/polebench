@@ -10,7 +10,26 @@ describe("rig form", () => {
     expect(parsed.rig?.float.capacityG).toBe(0.4);
     expect(parsed.rig?.pattern).toBe("bulk-plus-droppers");
     expect(parsed.rig?.patternOptions.dropperCount).toBe(2);
-    expect(parsed.rig?.depthMm).toBeCloseTo(feetInchesToMm(4, 6), 5);
+    expect(parsed.mainlineDepthMm).toBeCloseTo(feetInchesToMm(4, 0), 5);
+    expect(parsed.rig?.depthMm).toBeCloseTo(feetInchesToMm(4, 4), 5);
+    expect(parsed.rig?.swimDepthMm).toBeCloseTo(feetInchesToMm(6, 0), 5);
+  });
+
+  it("keeps swim depth separate from mainline and total fishing length", () => {
+    const form = emptyForm();
+    form.swimFeet = "6";
+    form.swimInches = "0";
+    form.depthFeet = "4";
+    form.depthInches = "0";
+    form.hooklengthLengthEntry = "manual";
+    form.hooklengthFeet = "0";
+    form.hooklengthInches = "4";
+    const parsed = parseForm(form);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.swimDepthMm).toBeCloseTo(feetInchesToMm(6, 0), 5);
+    expect(parsed.mainlineDepthMm).toBeCloseTo(feetInchesToMm(4, 0), 5);
+    expect(parsed.depthMm).toBeCloseTo(feetInchesToMm(4, 4), 5);
+    expect(parsed.rig?.hooklength.lengthMm).toBeCloseTo(feetInchesToMm(0, 4), 5);
   });
 
   it("converts a decided 4x rating to its single gram figure", () => {
@@ -38,6 +57,8 @@ describe("rig form", () => {
     form.pattern = "olivette";
     form.floatEntry = "grams";
     form.capacityText = "1.00";
+    form.swimFeet = "10";
+    form.swimInches = "0";
     form.depthFeet = "8";
     form.depthInches = "0";
     const blocked = parseForm(form);

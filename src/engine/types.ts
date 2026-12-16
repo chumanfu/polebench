@@ -97,8 +97,16 @@ export interface Rig {
   mainline: LineInput;
   hooklength: HooklengthInput;
   hook: HookInput;
-  /** Fishing depth, float to hook, in millimetres. */
+  /**
+   * Total fishing length, float to hook, in millimetres.
+   * Equals mainline depth (float to join) plus hooklength.
+   */
   depthMm: number;
+  /**
+   * Swim depth, water surface to bed, in millimetres.
+   * Independent of fishing length; may be deeper when fishing up in the water.
+   */
+  swimDepthMm: number;
   pattern: PatternName;
   /** Pattern the current suggestion was built for, before any edit. */
   suggestedPattern?: PatternId;
@@ -126,6 +134,8 @@ export interface RigDraft {
   hooklength: HooklengthInput;
   hook: HookInput;
   depthMm: number;
+  /** Absent means the swim matches the fishing depth (on the deck). */
+  swimDepthMm?: number;
   pattern?: PatternId;
   patternOptions?: PatternOptions;
   shot?: ShotItem[];

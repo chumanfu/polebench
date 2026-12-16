@@ -130,17 +130,37 @@ export function changeHooklength(
   lengthMm: number,
   options?: SuggestOptions,
 ): AdjustmentResult {
-  if (!(lengthMm > 0) || lengthMm >= rig.depthMm) {
-    return fail(rig, "hooklength.lengthMm", "Hooklength length must stay greater than 0 and less than the depth.");
+  const mainlineMm = Math.max(0, rig.depthMm - rig.hooklength.lengthMm);
+  const depthMm = mainlineMm + lengthMm;
+  if (!(lengthMm > 0) || lengthMm >= depthMm) {
+    return fail(
+      rig,
+      "hooklength.lengthMm",
+      "Hooklength length must stay greater than 0 and less than the total fishing length.",
+    );
   }
+  // Growing the hooklength grows total fishing length. Raise the swim if needed.
+  const swimDepthMm = Math.max(rig.swimDepthMm, depthMm);
   const next: Rig = {
     ...rig,
+    depthMm,
+    swimDepthMm,
     hooklength: { ...rig.hooklength, lengthMm },
   };
-  // Positions are measured from the hook, so they stay put. Allowance is fixed.
+  // Positions are measured from the hook, so they stay put. Mainline depth is kept.
+  const validation = validateRig(next);
+  if (!validation.ok) {
+    const first = validation.errors[0];
+    return fail(
+      rig,
+      first?.field ?? "hooklength.lengthMm",
+      first?.message ?? "Hooklength change is not valid.",
+    );
+  }
   return finishEdit(next, options);
 }
 
+/** Change total fishing length (float to hook). Swim depth is left alone. */
 export function changeDepth(rig: Rig, depthMm: number): AdjustmentResult {
   const offender = rig.shot.find((item) => item.positionMm > depthMm);
   if (offender) {
@@ -154,7 +174,18 @@ export function changeDepth(rig: Rig, depthMm: number): AdjustmentResult {
   const validation = validateRig(next);
   if (!validation.ok) {
     const first = validation.errors[0];
-    return fail(rig, first?.field ?? "depthMm", first?.message ?? "Depth is outside the decided limits.");
+    return fail(rig, first?.field ?? "depthMm", first?.message ?? "Fishing depth is outside the decided limits.");
+  }
+  return finishEdit(next);
+}
+
+/** Change swim depth (surface to bed). Fishing length is left alone. */
+export function changeSwimDepth(rig: Rig, swimDepthMm: number): AdjustmentResult {
+  const next = { ...rig, swimDepthMm };
+  const validation = validateRig(next);
+  if (!validation.ok) {
+    const first = validation.errors[0];
+    return fail(rig, first?.field ?? "swimDepthMm", first?.message ?? "Swim depth is outside the decided limits.");
   }
   return finishEdit(next);
 }

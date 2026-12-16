@@ -43,3 +43,8 @@ export function depthBand(depthMm: number): DepthBand {
   if (depthMm <= DEPTH_DECK_MAX_MM) return "deck";
   return "deep";
 }
+
+/** Mainline depth: float to hooklength join. */
+export function mainlineDepthMm(depthMm: number, hooklengthMm: number): number {
+  return Math.max(0, depthMm - hooklengthMm);
+}

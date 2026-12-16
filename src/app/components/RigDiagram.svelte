@@ -455,7 +455,7 @@
     class:editable
     viewBox="0 0 {scene.width} {scene.height}"
     role={editable ? "group" : "img"}
-    aria-label="Side-on rig drawing, {rig.float.capacityG} g float, depth {formatLength(rig.depthMm, rig.displayUnit)}"
+    aria-label="Side-on rig drawing, {rig.float.capacityG} g float, swim {formatLength(rig.swimDepthMm, rig.displayUnit)}, fishing {formatLength(rig.depthMm, rig.displayUnit)}"
     data-presentation={buoyancy.state}
     data-scale={scene.pxPerMm.toFixed(4)}
     data-break={scene.lineBreak ? "yes" : "no"}
@@ -501,6 +501,9 @@
       {/each}
       <text x="28" y={scene.waterY + 14} font-size="11" fill="#f4fbfc">0</text>
       <text x="28" y={scene.hookY - 4} font-size="11" fill="#f4fbfc">{formatLength(rig.depthMm, rig.displayUnit)}</text>
+      {#if rig.swimDepthMm > rig.depthMm + 1}
+        <text x="28" y={scene.bedY - 6} font-size="11" fill="#f4fbfc">{formatLength(rig.swimDepthMm, rig.displayUnit)}</text>
+      {/if}
     </g>
 
     <PoleFloat metrics={scene.float} x={scene.lineX} top={scene.floatTop} {uid} />

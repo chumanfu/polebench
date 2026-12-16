@@ -157,7 +157,7 @@
         <strong>{record.name}</strong>
         <p class="muted">
           {patternLabel(record.rig.pattern)} · {record.rig.float.capacityG} g ·
-          {formatLength(record.rig.depthMm, session.form.displayUnit)}
+          swim {formatLength(record.rig.swimDepthMm, session.form.displayUnit)} · fishing {formatLength(record.rig.depthMm, session.form.displayUnit)}
         </p>
         {#if renamingId === record.id}
           <label>

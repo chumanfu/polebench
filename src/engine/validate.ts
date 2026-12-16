@@ -26,10 +26,24 @@ export function validateRig(rig: Rig | RigDraft, options?: { requirePattern?: bo
 
   const depth = rig.depthMm;
   if (depth === undefined || !Number.isFinite(depth)) {
-    errors.push(issue("depthMm", "Fishing depth is required."));
+    errors.push(issue("depthMm", "Total fishing length is required."));
   } else if (depth < DEPTH_MIN_MM || depth > DEPTH_MAX_MM) {
     errors.push(
-      issue("depthMm", `Depth must be from ${DEPTH_MIN_MM} mm to ${DEPTH_MAX_MM} mm.`),
+      issue("depthMm", `Total fishing length must be from ${DEPTH_MIN_MM} mm to ${DEPTH_MAX_MM} mm.`),
+    );
+  }
+
+  const swim =
+    "swimDepthMm" in rig && rig.swimDepthMm !== undefined ? rig.swimDepthMm : depth;
+  if (swim === undefined || !Number.isFinite(swim)) {
+    errors.push(issue("swimDepthMm", "Swim depth is required."));
+  } else if (swim < DEPTH_MIN_MM || swim > DEPTH_MAX_MM) {
+    errors.push(
+      issue("swimDepthMm", `Swim depth must be from ${DEPTH_MIN_MM} mm to ${DEPTH_MAX_MM} mm.`),
+    );
+  } else if (Number.isFinite(depth) && depth > swim + 1e-6) {
+    errors.push(
+      issue("depthMm", "Total fishing length cannot be deeper than the swim."),
     );
   }
 
@@ -39,7 +53,9 @@ export function validateRig(rig: Rig | RigDraft, options?: { requirePattern?: bo
   } else if (hooklength <= 0) {
     errors.push(issue("hooklength.lengthMm", "Hooklength length must be greater than 0."));
   } else if (Number.isFinite(depth) && hooklength >= depth) {
-    errors.push(issue("hooklength.lengthMm", "Hooklength length must be less than the depth."));
+    errors.push(
+      issue("hooklength.lengthMm", "Hooklength length must be less than the total fishing length."),
+    );
   }
 
   const mainDiameter = rig.mainline?.diameterMm;

@@ -182,6 +182,22 @@ describe("still drawing scale", () => {
     within(scene.hookY - scene.waterY, sample.depthMm * scene.pxPerMm);
   });
 
+  it("leaves empty water under the hook when swim depth is deeper than fishing length", () => {
+    const sample = rig({
+      depthMm: feetInchesToMm(4, 4),
+      swimDepthMm: feetInchesToMm(6, 0),
+      hooklength: {
+        lengthMm: inchesToMm(4),
+        line: { source: "manual", diameterMm: 0.14 },
+      },
+      shot: [{ id: "d1", size: "No. 10", weightG: 0.04, positionMm: inchesToMm(8), group: "dropper" }],
+    });
+    const scene = buildScene(sample, 360);
+    const belowHook = (sample.swimDepthMm - sample.depthMm) * scene.pxPerMm;
+    expect(scene.bedY - scene.hookY).toBeGreaterThan(belowHook);
+    expect(scene.bedY - scene.hookY).toBeLessThan(belowHook + 80);
+  });
+
   it("scales the hook and an olivette from their millimetre sizes", () => {
     const sample = rig({
       depthMm: feetInchesToMm(5, 0),

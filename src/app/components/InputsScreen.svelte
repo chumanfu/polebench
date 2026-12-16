@@ -1,6 +1,7 @@
 <script lang="ts">
   import { RATING_GRAMS, resolveCapacity } from "../../engine/index";
   import { parseForm } from "../lib/form";
+  import { formatLength } from "../lib/format";
   import {
     HOOK_SIZES,
     LIBRARY_FLOATS,
@@ -202,14 +203,29 @@
 
   {#if form.displayUnit === "m"}
     <label>
-      Depth, float to hook, metres
+      Swim depth, metres
+      <input inputmode="decimal" value={form.swimMetres} oninput={(event) => patch({ swimMetres: event.currentTarget.value })} />
+    </label>
+    <label>
+      Main line depth, metres
       <input inputmode="decimal" value={form.depthMetres} oninput={(event) => patch({ depthMetres: event.currentTarget.value })} />
     </label>
   {:else}
     <div class="row">
-      <label>Depth, feet <input inputmode="numeric" value={form.depthFeet} oninput={(event) => patch({ depthFeet: event.currentTarget.value })} /></label>
-      <label>Depth, inches <input inputmode="decimal" value={form.depthInches} oninput={(event) => patch({ depthInches: event.currentTarget.value })} /></label>
+      <label>Swim depth, feet <input inputmode="numeric" value={form.swimFeet} oninput={(event) => patch({ swimFeet: event.currentTarget.value })} /></label>
+      <label>Swim depth, inches <input inputmode="decimal" value={form.swimInches} oninput={(event) => patch({ swimInches: event.currentTarget.value })} /></label>
     </div>
+    <div class="row">
+      <label>Main line depth, feet <input inputmode="numeric" value={form.depthFeet} oninput={(event) => patch({ depthFeet: event.currentTarget.value })} /></label>
+      <label>Main line depth, inches <input inputmode="decimal" value={form.depthInches} oninput={(event) => patch({ depthInches: event.currentTarget.value })} /></label>
+    </div>
+  {/if}
+  {#if parsed.depthMm !== null && parsed.mainlineDepthMm !== null}
+    <p class="muted">
+      Total fishing length: {formatLength(parsed.depthMm, form.displayUnit)}
+      (main line {formatLength(parsed.mainlineDepthMm, form.displayUnit)}
+      + hooklength {formatLength(parsed.depthMm - parsed.mainlineDepthMm, form.displayUnit)})
+    </p>
   {/if}
 
   <fieldset class="stack">

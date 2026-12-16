@@ -14,6 +14,10 @@ export function createRig(draft: RigDraft): Rig {
     },
     hook: { ...draft.hook },
     depthMm: draft.depthMm,
+    swimDepthMm:
+      draft.swimDepthMm !== undefined && Number.isFinite(draft.swimDepthMm)
+        ? draft.swimDepthMm
+        : draft.depthMm,
     pattern,
     ...(draft.pattern ? { suggestedPattern: draft.pattern } : { suggestedPattern: pattern as PatternId }),
     patternOptions: { ...(draft.patternOptions ?? {}) },

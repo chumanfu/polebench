@@ -48,6 +48,7 @@
   function rigKey(next: Rig): string {
     return JSON.stringify({
       depth: next.depthMm,
+      swim: next.swimDepthMm,
       capacity: next.float.capacityG,
       float: next.float.libraryId ?? next.float.shape ?? "",
       hook: next.hook.size,
@@ -118,7 +119,7 @@
 
 <section class="presentation" aria-label="Still-water presentation">
   <p class="caption" aria-live="polite">{caption}</p>
-  <p class="muted">Depth {formatLength(rig.depthMm, rig.displayUnit)}. Hooklength {formatLength(rig.hooklength.lengthMm, rig.displayUnit)}. The settled height follows the shot already on the rig.</p>
+  <p class="muted">Swim {formatLength(rig.swimDepthMm, rig.displayUnit)}. Fishing {formatLength(rig.depthMm, rig.displayUnit)} (main line {formatLength(rig.depthMm - rig.hooklength.lengthMm, rig.displayUnit)} + hooklength {formatLength(rig.hooklength.lengthMm, rig.displayUnit)}). The settled height follows the shot already on the rig.</p>
   {#if reducedMotion}
     <p class="muted">Reduced motion is on. The end pose is shown without the travel.</p>
   {/if}
@@ -132,7 +133,7 @@
     class="diagram animation"
     viewBox="0 0 {scene.width} {scene.height}"
     role="img"
-    aria-label="Side-on water animation, depth {formatLength(rig.depthMm, rig.displayUnit)}"
+    aria-label="Side-on water animation, swim {formatLength(rig.swimDepthMm, rig.displayUnit)}, fishing {formatLength(rig.depthMm, rig.displayUnit)}"
     data-phase={pose.phase}
     data-presentation={buoyancy.state}
     data-band={band}
@@ -177,6 +178,9 @@
       {/each}
       <text x="28" y={scene.waterY - 8} font-size="11" fill="#1a4250">0</text>
       <text x="28" y={scene.hookY - 4} font-size="11" fill="#f4fbfc">{formatLength(rig.depthMm, rig.displayUnit)}</text>
+      {#if rig.swimDepthMm > rig.depthMm + 1}
+        <text x="28" y={scene.bedY - 6} font-size="11" fill="#f4fbfc">{formatLength(rig.swimDepthMm, rig.displayUnit)}</text>
+      {/if}
     </g>
 
     <g transform={floatTransform(pose)}>
