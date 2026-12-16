@@ -1,6 +1,7 @@
 /**
- * Picker data taken from the starter library draft. The owner has not approved
- * this list. Figures are shown as generic specs, with no brand names.
+ * Picker data taken from the starter library draft. Float, line and hook figures
+ * are still for the owner to correct. Olivette gram steps (0.2 g to 12 g) live
+ * in the engine as `OLIVETTE_STEPS_G`. Figures are generic specs, with no brand names.
  */
 
 export interface LibraryFloat {

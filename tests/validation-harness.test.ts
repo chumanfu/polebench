@@ -32,10 +32,11 @@ describe("validation harness", () => {
     expect(deck?.recordedTotalG).toBeCloseTo(0.02 + 0.04 + 0.05 + 0.3, 6);
   });
 
-  it("leaves the olivette illustrative row unscored until olivette steps exist", () => {
+  it("scores the olivette illustrative row with the approved library steps", () => {
     const report = scoreValidationCsv(fixture);
     const deep = report.rows.find((row) => row.rigId === "EX-C");
-    expect(deep?.score.verdict).toBe("unscored");
+    expect(deep?.suggestedPattern).toBe("olivette");
+    expect(["match", "near-match", "miss"]).toContain(deep?.score.verdict);
     expect(deep?.recordedTotalG).toBeCloseTo(0.04 + 0.06 + 0.1 + 1.25, 6);
   });
 

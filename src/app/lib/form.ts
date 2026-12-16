@@ -1,6 +1,9 @@
 import {
   DEFAULT_STRUNG_GAP_MM,
   OLIVETTE_CAPACITY_G,
+  OLIVETTE_MAX_G,
+  OLIVETTE_MIN_G,
+  OLIVETTE_STEPS_G,
   createRig,
   depthBand,
   feetInchesToMm,
@@ -289,10 +292,11 @@ export function parseForm(form: RigForm): FormParse {
 
   const needsOlivetteGrams = patternMayNeedOlivette(form, capacityG, Number.isFinite(depthMm) ? depthMm : null);
   const grams = olivetteGrams(form);
-  if (needsOlivetteGrams && !(grams !== undefined && grams > 0)) {
+  const typedOlivette = form.olivetteGramsText.trim() !== "";
+  if (typedOlivette && !(grams !== undefined && grams >= OLIVETTE_MIN_G && grams <= OLIVETTE_MAX_G)) {
     errors.push({
       field: "olivette",
-      message: "Enter the olivette grams printed on the weight. The app does not pick an olivette gram yet.",
+      message: `Olivette grams must be from ${OLIVETTE_MIN_G} g to ${OLIVETTE_MAX_G} g.`,
     });
   }
 
@@ -362,8 +366,10 @@ function dedupe(issues: FieldIssue[]): FieldIssue[] {
 
 export function suggestOptionsFor(form: RigForm): { olivetteStepsG?: number[] } {
   const grams = olivetteGrams(form);
-  if (grams !== undefined && grams > 0) return { olivetteStepsG: [grams] };
-  return {};
+  if (grams !== undefined && grams >= OLIVETTE_MIN_G && grams <= OLIVETTE_MAX_G) {
+    return { olivetteStepsG: [grams] };
+  }
+  return { olivetteStepsG: [...OLIVETTE_STEPS_G] };
 }
 
 export function defaultStrungGapMm(): number {

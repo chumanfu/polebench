@@ -258,7 +258,7 @@
 
     {#if parsed.needsOlivetteGrams}
       <label>
-        Olivette grams
+        Olivette grams, optional (0.2–12)
         <input inputmode="decimal" value={form.olivetteGramsText} oninput={(event) => patch({ olivetteGramsText: event.currentTarget.value })} />
       </label>
     {/if}

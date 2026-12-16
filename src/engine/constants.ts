@@ -42,6 +42,20 @@ export const NUDGE_MM = 5;
 /** Olivette is the deep-bulk substitute from this capacity, inclusive. */
 export const OLIVETTE_CAPACITY_G = 0.8;
 
+/** Smallest commercial olivette gram marking the app accepts. */
+export const OLIVETTE_MIN_G = 0.2;
+
+/** Largest commercial olivette gram marking the app accepts. */
+export const OLIVETTE_MAX_G = 12;
+
+/**
+ * Approved olivette gram steps from 0.2 g to 12 g.
+ * Suggest picks the largest step at or under the remaining budget.
+ */
+export const OLIVETTE_STEPS_G = [
+  0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0,
+] as const;
+
 /** Shallow letter-shot ban applies at or under this capacity. */
 export const SHALLOW_LETTER_BAN_MAX_G = 0.3;
 

@@ -7,6 +7,7 @@ import { checkBuoyancy } from "./buoyancy.js";
 import {
   DEFAULT_ALLOWANCE_G,
   OLIVETTE_CAPACITY_G,
+  OLIVETTE_STEPS_G,
   SHALLOW_LETTER_BAN_MAX_G,
   STARTING_POINT_NOTE,
 } from "./constants.js";
@@ -32,8 +33,8 @@ import { validateRig } from "./validate.js";
 export interface SuggestOptions {
   allowanceG?: number;
   /**
-   * Approved olivette gram steps. Empty until the owner corrects the library.
-   * The engine does not invent a step.
+   * Olivette gram steps to choose from. Absent means the approved library
+   * steps from 0.2 g to 12 g. Pass an empty list to refuse an olivette pick.
    */
   olivetteStepsG?: readonly number[];
 }
@@ -247,7 +248,7 @@ export function suggest(rig: Rig, options: SuggestOptions = {}): SuggestionResul
   const banned = letterBanned(capacityG, band);
   const dropperSizes = withoutLetters(DROPPER_SIZES[band], banned);
   const bulkSizes = withoutLetters(BULK_SIZES[band], banned);
-  const steps = options.olivetteStepsG ?? [];
+  const steps = options.olivetteStepsG ?? OLIVETTE_STEPS_G;
 
   if (pattern === "bulk-plus-droppers") {
     const count = rig.patternOptions.dropperCount;
@@ -379,13 +380,13 @@ function suggestOlivetteBody(
   if (steps.length === 0) {
     flags.push({
       code: "olivette-steps-unavailable",
-      message: "Olivette gram steps are not approved yet. The engine does not invent an olivette gram.",
+      message: "No olivette gram steps were supplied, so the engine cannot pick an olivette.",
     });
     return emptyResult({
       errors: [
         {
           field: "olivette",
-          message: "An olivette gram cannot be chosen until the library olivette steps are corrected.",
+          message: "An olivette gram cannot be chosen without olivette steps.",
         },
       ],
       warnings,

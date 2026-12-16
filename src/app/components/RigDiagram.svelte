@@ -1,6 +1,8 @@
 <script lang="ts">
   import {
     NUDGE_MM,
+    OLIVETTE_MAX_G,
+    OLIVETTE_MIN_G,
     SHOT_SIZES,
     SNAP_INCH_MM,
     checkBuoyancy,
@@ -404,7 +406,7 @@
   function submitOlivette() {
     if (!editShot || !onOlivetteGrams) return;
     const grams = Number(olivetteText);
-    if (!(grams > 0)) return;
+    if (!(grams >= OLIVETTE_MIN_G && grams <= OLIVETTE_MAX_G)) return;
     onOlivetteGrams(grams);
   }
 
@@ -747,7 +749,7 @@
         <p class="muted">{formatLength(editShot.positionMm, rig.displayUnit)} from the hook. Drag to move.</p>
         {#if editShot.group === "olivette"}
           <label>
-            Olivette grams
+            Olivette grams ({OLIVETTE_MIN_G}–{OLIVETTE_MAX_G})
             <input inputmode="decimal" bind:value={olivetteText} />
           </label>
           <button type="button" onclick={submitOlivette}>Apply grams</button>

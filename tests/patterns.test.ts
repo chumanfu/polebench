@@ -140,7 +140,25 @@ describe("strung", () => {
 describe("olivette and locking shot", () => {
   const steps = [0.2, 0.4, 0.6, 0.8, 1.0, 1.25];
 
-  it("does not invent an olivette gram when the library steps are missing", () => {
+  it("refuses an olivette when an empty step list is supplied", () => {
+    const current = rig({
+      pattern: "olivette",
+      patternOptions: { droppersBelowOlivette: false },
+      depthMm: feetInchesToMm(8, 0),
+      float: { source: "manual", capacityG: 1.5 },
+      hooklength: {
+        lengthMm: inchesToMm(6),
+        line: { source: "manual", diameterMm: 0.14 },
+      },
+    });
+    const result = suggest(current, { olivetteStepsG: [] });
+    expect(result.ok).toBe(false);
+    expect(result.shot).toHaveLength(0);
+    expect(result.flags.some((flag) => flag.code === "olivette-steps-unavailable")).toBe(true);
+    expect(result.budgetG).toBeCloseTo(1.48, 6);
+  });
+
+  it("uses the approved library olivette steps when none are passed", () => {
     const { result } = suggested({
       pattern: "olivette",
       patternOptions: { droppersBelowOlivette: false },
@@ -151,10 +169,8 @@ describe("olivette and locking shot", () => {
         line: { source: "manual", diameterMm: 0.14 },
       },
     });
-    expect(result.ok).toBe(false);
-    expect(result.shot).toHaveLength(0);
-    expect(result.flags.some((flag) => flag.code === "olivette-steps-unavailable")).toBe(true);
-    expect(result.budgetG).toBeCloseTo(1.48, 6);
+    expect(result.ok).toBe(true);
+    expect(result.shot.find((item) => item.group === "olivette")?.olivetteMarkingG).toBe(1.25);
   });
 
   it("places an olivette about 12 in from the hook when steps are supplied", () => {
@@ -262,16 +278,16 @@ describe("deep bulk rule", () => {
         line: { source: "manual", diameterMm: 0.14 },
       },
     });
-    const blocked = suggest(current);
-    expect(blocked.flags.some((flag) => flag.code === "bulk-placed-as-olivette")).toBe(true);
-    expect(blocked.flags.some((flag) => flag.code === "olivette-steps-unavailable")).toBe(true);
-    expect(blocked.pattern).toBe("bulk-plus-droppers");
-
-    const placed = suggest(current, { olivetteStepsG: [0.4, 0.6, 0.8] });
+    const placed = suggest(current);
+    expect(placed.flags.some((flag) => flag.code === "bulk-placed-as-olivette")).toBe(true);
     expect(placed.ok).toBe(true);
     expect(placed.pattern).toBe("bulk-plus-droppers");
     expect(placed.shot.some((item) => item.group === "olivette")).toBe(true);
     expect(placed.shot.every((item) => item.size !== "No. 4" && item.size !== "No. 6")).toBe(true);
+
+    const blocked = suggest(current, { olivetteStepsG: [] });
+    expect(blocked.flags.some((flag) => flag.code === "bulk-placed-as-olivette")).toBe(true);
+    expect(blocked.flags.some((flag) => flag.code === "olivette-steps-unavailable")).toBe(true);
   });
 });
 

@@ -178,7 +178,7 @@ export function scoreValidationCsv(text: string, options: HarnessOptions = {}): 
     const suggestion = suggest(rig, options);
     const olivetteBlocked = suggestion.flags.some((flag) => flag.code === "olivette-steps-unavailable");
     const unscoredReason = olivetteBlocked
-      ? "Olivette or locking-shot rows are scored only after the library olivette steps are corrected."
+      ? "Olivette or locking-shot rows need olivette gram steps to score."
       : !suggestion.ok
         ? suggestion.errors[0]?.message ?? "The engine did not produce a suggestion."
         : undefined;
