@@ -49,6 +49,7 @@
   let shareTooLong = $state(false);
   let drawingHost = $state<HTMLDivElement | null>(null);
   let resultView = $state<ResultView>(loadResultView());
+  let resultsOpen = $state(false);
   let undoToast = $state(false);
   let toastTimer = 0;
   const remainderG = $derived(
@@ -215,9 +216,17 @@
 {#if rig && buoyancy}
   <ResultInputsPanel form={session.form} onChange={onInputs} />
 
-  <section class="card stack">
-    <p class="screen-kicker">Result</p>
-    <h2>{rig.name || "Suggestion"}</h2>
+  <section class="card stack result-panel">
+    <div class="result-panel-head">
+      <div>
+        <p class="screen-kicker">Result</p>
+        <h2>{rig.name || "Suggestion"}</h2>
+      </div>
+      <button type="button" class="ghost" aria-expanded={resultsOpen} onclick={() => (resultsOpen = !resultsOpen)}>
+        {resultsOpen ? "Hide" : "Show"}
+      </button>
+    </div>
+    {#if resultsOpen}
     {#if session.message}
       <p class="flag" role="status">{session.message}</p>
     {/if}
@@ -276,6 +285,7 @@
         <p class="flag">{flag.message}</p>
       {/each}
       <p>{session.suggestion.note}</p>
+    {/if}
     {/if}
   </section>
 
@@ -396,3 +406,21 @@
 {:else}
   <p>No suggestion is open.</p>
 {/if}
+
+<style>
+  .result-panel-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .result-panel-head h2,
+  .result-panel-head .screen-kicker {
+    margin: 0;
+  }
+
+  .ghost {
+    min-height: 44px;
+  }
+</style>

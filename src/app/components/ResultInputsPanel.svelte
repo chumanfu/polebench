@@ -20,24 +20,13 @@
     onChange: (form: RigForm) => void;
   } = $props();
 
-  let open = $state(true);
+  let open = $state(false);
   const parsed = $derived(parseForm(form));
   const ratingPreview = $derived(resolveCapacity({ rating: form.ratingText }));
 
   function patch(partial: Partial<RigForm>) {
     onChange({ ...form, ...partial });
   }
-
-  $effect(() => {
-    if (typeof window === "undefined") return;
-    const mq = window.matchMedia("(max-width: 640px)");
-    const sync = () => {
-      open = !mq.matches;
-    };
-    sync();
-    mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
-  });
 </script>
 
 <section class="card stack result-inputs">
