@@ -6,6 +6,8 @@ export type HookShapeId =
   | "fine-wide"
   | "long-fine"
   | "wide-strong"
+  | "margin"
+  | "paste"
   | "hair-eyed"
   | "swept"
   | "pole-special";
@@ -51,39 +53,39 @@ const SHAPES: Record<HookShapeId, HookProfile> = {
   pellet: {
     shape: "pellet",
     label: "Pellet Waggler",
-    shank: 18,
-    gape: 15,
-    bend: 12,
+    shank: 15,
+    gape: 18,
+    bend: 13,
     point: "beaked",
     end: "spade",
     eye: "inline",
-    wire: 1.55,
+    wire: 1.7,
     finish: "bronze",
-    note: "Reference photo: Pellet Waggler. The photo hook is eyed. The library pellet hook is drawn with a spade for a pole hooklength, with the same round bend and nearly straight point. Warm bronze.",
+    note: "Reference photo: Pellet Waggler. The photo hook is eyed. The library pellet hook is drawn with a spade for a pole hooklength, with a short shank and a round open gape. Warm bronze.",
   },
   "fine-wide": {
     shape: "fine-wide",
     label: "Fine wire, wide gape",
     shank: 20,
-    gape: 16,
+    gape: 17,
     bend: 12,
     point: "straight",
     end: "spade",
     eye: "inline",
-    wire: 1.25,
+    wire: 1.15,
     finish: "bronze",
     note: "Fine wide gape, drawn with the photo’s round bend and straight rising point. Super-fine wire, spade. One shop lists overall length about 9.9 mm at size 14, 8.7 mm at 16 and 7.1 mm at 20.",
   },
   "long-fine": {
     shape: "long-fine",
     label: "Long shank, fine wire",
-    shank: 30,
-    gape: 12,
-    bend: 10,
+    shank: 36,
+    gape: 11,
+    bend: 9,
     point: "straight",
     end: "spade",
     eye: "inline",
-    wire: 1.2,
+    wire: 1.1,
     finish: "bronze",
     note: "Long fine shank, narrower gape than the wide-gape hooks. The point still rises straight from a round bend, with the taper only at the tip. Warm bronze.",
   },
@@ -91,14 +93,40 @@ const SHAPES: Record<HookShapeId, HookProfile> = {
     shape: "wide-strong",
     label: "X-Strong",
     shank: 20,
-    gape: 18,
+    gape: 19,
     bend: 14,
     point: "beaked",
     end: "spade",
     eye: "inline",
-    wire: 2.15,
+    wire: 2.35,
     finish: "bronze",
-    note: "Reference photo: X-Strong. The photo hook is eyed and heavy. The library margin and paste hook is drawn with a spade, the same wide open gape, round bend, and nearly straight point. Warm bronze.",
+    note: "Reference photo: X-Strong. Drawn with a spade, a wide open gape, round bend, and heavy wire. Warm bronze.",
+  },
+  margin: {
+    shape: "margin",
+    label: "Margin",
+    shank: 17,
+    gape: 22,
+    bend: 15,
+    point: "beaked",
+    end: "spade",
+    eye: "inline",
+    wire: 2.7,
+    finish: "bronze",
+    note: "Extra-strong margin hook. Short heavy shank and a wider gape than the strong wide-gape hook. Warm bronze, spade.",
+  },
+  paste: {
+    shape: "paste",
+    label: "Paste",
+    shank: 13,
+    gape: 21,
+    bend: 14,
+    point: "inturned",
+    end: "spade",
+    eye: "inline",
+    wire: 2.45,
+    finish: "bronze",
+    note: "Paste hook. Very short shank, wide gape, and an in-turned point so paste stays on the hook. Warm bronze, spade.",
   },
   "hair-eyed": {
     shape: "hair-eyed",
@@ -146,8 +174,8 @@ const BY_LIBRARY_ID: Record<string, HookShapeId> = {
   "fine-pellet": "pellet",
   "fine-silver": "long-fine",
   "strong-wide-gape": "wide-strong",
-  margin: "wide-strong",
-  paste: "wide-strong",
+  margin: "margin",
+  paste: "paste",
   hair: "hair-eyed",
 };
 
@@ -157,7 +185,9 @@ export function hookShape(hook: Pick<HookInput, "libraryId" | "pattern">): HookP
   const text = (hook.pattern ?? "").toLowerCase();
   if (text.includes("qm1") || text.includes("swept")) return SHAPES.swept;
   if (text.includes("mwg") || text.includes("hair") || text.includes("band")) return SHAPES["hair-eyed"];
-  if (text.includes("xs") || text.includes("margin") || text.includes("paste") || text.includes("kaizen") || text.includes("strong")) {
+  if (text.includes("paste")) return SHAPES.paste;
+  if (text.includes("margin")) return SHAPES.margin;
+  if (text.includes("xs") || text.includes("kaizen") || text.includes("strong")) {
     return SHAPES["wide-strong"];
   }
   if (text.includes("pole special") || text.includes("n-40") || text.includes("n40") || text.includes("nickel")) {
@@ -196,6 +226,8 @@ export const GALLERY_HOOK_SHAPES: readonly HookProfile[] = [
   SHAPES["fine-wide"],
   SHAPES["long-fine"],
   SHAPES["wide-strong"],
+  SHAPES.margin,
+  SHAPES.paste,
   SHAPES["hair-eyed"],
   SHAPES.swept,
   SHAPES["pole-special"],

@@ -12,8 +12,14 @@ describe("hook profile", () => {
     expect(hookShape({ libraryId: "light-wide-gape" }).shape).toBe("round-wide");
     expect(hookShape({ libraryId: "fine-pellet" }).shape).toBe("pellet");
     expect(hookShape({ libraryId: "fine-silver" }).shape).toBe("long-fine");
-    expect(hookShape({ libraryId: "margin" }).shape).toBe("wide-strong");
+    expect(hookShape({ libraryId: "margin" }).shape).toBe("margin");
+    expect(hookShape({ libraryId: "paste" }).shape).toBe("paste");
+    expect(hookShape({ libraryId: "strong-wide-gape" }).shape).toBe("wide-strong");
     expect(hookShape({ libraryId: "hair" }).shape).toBe("hair-eyed");
+    const shapes = ["light-wide-gape", "fine-pellet", "fine-silver", "strong-wide-gape", "margin", "paste", "hair"].map(
+      (libraryId) => hookShape({ libraryId }).shape,
+    );
+    expect(new Set(shapes).size).toBe(shapes.length);
     expect(hookShape({ libraryId: "hair" }).end).toBe("eye");
     expect(hookShape({ libraryId: "light-wide-gape" }).end).toBe("spade");
   });

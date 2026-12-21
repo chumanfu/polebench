@@ -10,7 +10,7 @@
   import PoleFloat from "./rig/PoleFloat.svelte";
   import RigHook from "./rig/RigHook.svelte";
   import SplitShot from "./rig/SplitShot.svelte";
-  import { olivetteRadiiPx, shotRadiusPx } from "../graphics/rig-geometry";
+  import { OVERDEPTH_HOOK_ANGLE, olivetteRadiiPx, shotRadiusPx } from "../graphics/rig-geometry";
 
   let { rig }: { rig: Rig } = $props();
 
@@ -222,6 +222,8 @@
         barbed={rig.hook.barb === "barbed"}
         profile={hookProfile}
         drawScale={scene.hookScale}
+        angle={scene.overDepthMm > 0 && Math.hypot(pose.hook.x - scene.hookX - (pose.floatX - scene.lineX), pose.hook.y - scene.bedY) < 6 ? OVERDEPTH_HOOK_ANGLE : 0}
+        halo={scene.overDepthMm > 0 && Math.hypot(pose.hook.x - scene.hookX - (pose.floatX - scene.lineX), pose.hook.y - scene.bedY) < 6}
         {uid}
       />
     </g>

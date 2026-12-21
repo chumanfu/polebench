@@ -9,6 +9,8 @@
     profile,
     uid,
     drawScale = 1,
+    angle = 0,
+    halo = false,
   }: {
     x: number;
     y: number;
@@ -18,11 +20,15 @@
     uid: string;
     /** Extra scale so the still drawing can match the hook's millimetre length. */
     drawScale?: number;
+    /** Degrees. Over depth, −90 lays the shank along the bed. */
+    angle?: number;
+    /** Pale outline so a hook lying on the bed stays visible against the mud. */
+    halo?: boolean;
   } = $props();
 
   const scale = $derived(hookSizeScale(size) * drawScale);
   const wire = $derived(
-    Math.max(0.65, Math.min(2.1, profile.wire * 0.82 * hookSizeScale(size) * Math.min(1, 0.5 + drawScale * 0.55))),
+    Math.max(0.65, profile.wire * 0.82 * hookSizeScale(size) * Math.min(1.15, 0.55 + drawScale * 0.7)),
   );
   const shank = $derived(profile.shank * scale);
   const gape = $derived(profile.gape * scale);
@@ -91,7 +97,17 @@
   const stroke = $derived(Math.max(0.6, wire));
 </script>
 
-<g id="rig-hook-shape-{uid}" transform="translate({x} {y})" aria-hidden="true">
+<g id="rig-hook-shape-{uid}" transform="translate({x} {y}) rotate({angle})" aria-hidden="true">
+  {#if halo}
+    <path
+      d={wirePath}
+      fill="none"
+      stroke="#f6edd8"
+      stroke-width={stroke * 2.3}
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  {/if}
   <path
     d={wirePath}
     fill="none"

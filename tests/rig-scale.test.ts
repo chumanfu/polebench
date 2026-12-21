@@ -7,12 +7,15 @@ import {
   chooseCompactBreak,
   drawnShotCeilingMm,
   isHiddenByBreak,
+  MIN_BED_LAY_PX,
+  hookDrawnPx,
   linePoint,
   positionFromPoint,
   positionFromY,
   positionY,
   shotRadiusPx,
 } from "../src/app/graphics/rig-geometry.js";
+import { hookExtent, hookShape } from "../src/app/graphics/hook-profile.js";
 import { checkBuoyancy, constrainShotPosition, proposeNewShotPosition } from "../src/engine/index.js";
 import { loadResultView, saveResultView } from "../src/app/lib/result-view.js";
 import { rig } from "./helpers.js";
@@ -212,7 +215,7 @@ describe("still drawing scale", () => {
     });
     const scene = buildScene(sample, 360);
     expect(scene.overDepthMm).toBeCloseTo(feetInchesToMm(2, 0), 5);
-    expect(scene.hookY).toBeLessThanOrEqual(scene.bedY + 0.5);
+    expect(scene.hookY).toBeCloseTo(scene.bedY, 5);
     expect(scene.hookX).toBeGreaterThan(scene.lineX + 8);
     const hook = linePoint(scene, sample.depthMm, 0);
     const contact = linePoint(scene, sample.depthMm, scene.overDepthMm);
@@ -225,6 +228,25 @@ describe("still drawing scale", () => {
     const midLay = linePoint(scene, sample.depthMm, inchesToMm(12));
     expect(midLay.y).toBeCloseTo(scene.bedY, 5);
     expect(midLay.x).toBeGreaterThan(scene.lineX);
+  });
+
+  it("keeps a short over-depth lay horizontal and the hook on the bed", () => {
+    const sample = rig({
+      depthMm: feetInchesToMm(4, 1),
+      swimDepthMm: feetInchesToMm(4, 0),
+      hooklength: {
+        lengthMm: inchesToMm(4),
+        line: { source: "manual", diameterMm: 0.14 },
+      },
+      shot: [{ id: "d1", size: "No. 10", weightG: 0.04, positionMm: inchesToMm(8), group: "dropper" }],
+    });
+    const scene = buildScene(sample, 360);
+    expect(scene.overDepthMm).toBeCloseTo(inchesToMm(1), 5);
+    expect(scene.hookY).toBeCloseTo(scene.bedY, 5);
+    expect(scene.hookX - scene.lineX).toBeGreaterThanOrEqual(MIN_BED_LAY_PX - 0.5);
+    const hook = linePoint(scene, sample.depthMm, 0);
+    expect(hook.y).toBeCloseTo(scene.bedY, 5);
+    expect(hook.x).toBeCloseTo(scene.hookX, 5);
   });
 
   it("scales the hook and an olivette from their millimetre sizes", () => {
@@ -241,6 +263,33 @@ describe("still drawing scale", () => {
     expect(olive.length).toBeGreaterThan(olive.width);
     expect(scene.hookScale).toBeGreaterThan(0);
     within(hookMm * scene.pxPerMm, hookMm * scene.pxPerMm);
+  });
+
+  it("draws a larger hook when the UK size is smaller", () => {
+    const smallNumber = rig({
+      depthMm: feetInchesToMm(6, 0),
+      hook: { source: "library", libraryId: "light-wide-gape", size: 8, barb: "barbless", pattern: "Light wide gape" },
+    });
+    const mid = rig({
+      depthMm: feetInchesToMm(6, 0),
+      hook: { source: "library", libraryId: "light-wide-gape", size: 16, barb: "barbless", pattern: "Light wide gape" },
+    });
+    const largeNumber = rig({
+      depthMm: feetInchesToMm(6, 0),
+      hook: { source: "library", libraryId: "light-wide-gape", size: 20, barb: "barbless", pattern: "Light wide gape" },
+    });
+    const drawn = (sample: typeof smallNumber) => {
+      const scene = buildScene(sample, 360);
+      return scene.hookScale * hookExtent(hookShape(sample.hook), sample.hook.size);
+    };
+    const eight = drawn(smallNumber);
+    const sixteen = drawn(mid);
+    const twenty = drawn(largeNumber);
+    expect(eight).toBeGreaterThan(sixteen + 2);
+    expect(sixteen).toBeGreaterThan(twenty + 1.5);
+    expect(sixteen).toBeGreaterThanOrEqual(16 - 0.05);
+    const scene = buildScene(mid, 360);
+    expect(hookDrawnPx(mid.hook, scene.pxPerMm)).toBeCloseTo(sixteen, 5);
   });
 });
 

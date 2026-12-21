@@ -319,8 +319,11 @@ describe("resting pose", () => {
     const { scene, pose } = settledPose(sample);
     expect(scene.overDepthMm).toBeGreaterThan(10);
     expect(pose.hook.x).toBeGreaterThan(scene.lineX + 8);
-    expect(pose.hook.y).toBeLessThanOrEqual(scene.bedY + 0.5);
-    expect(pose.hook.y).toBeGreaterThan(scene.bedY - 20);
+    expect(pose.hook.y).toBeCloseTo(scene.bedY, 5);
+    expect(scene.hookY).toBeCloseTo(scene.bedY, 5);
+    expect(scene.hookX - scene.lineX).toBeGreaterThanOrEqual(46 - 0.5);
+    const drawn = scene.hookScale * hookExtent(hookShape(sample.hook), sample.hook.size);
+    expect(drawn).toBeGreaterThanOrEqual(MIN_HOOK_PX - 0.2);
     const contact = `${scene.lineX.toFixed(2)} ${scene.bedY.toFixed(2)}`;
     expect(pose.linePath).toContain(contact);
     const laid = linePoint(scene, sample.depthMm, inchesToMm(2));
@@ -1067,20 +1070,22 @@ describe("animation hook size", () => {
       const scene = sceneFor(sample);
       const hookMm = hookOverallMm(sample.hook);
       const truePx = hookMm * scene.pxPerMm;
-      const drawnPx = Math.max(ANIMATION_MIN_HOOK_PX, truePx);
       const extent = hookExtent(hookShape(sample.hook), size);
-      expect(scene.hookScale).toBeCloseTo(drawnPx / extent, 5);
-      expect(scene.hookScale * extent).toBeCloseTo(drawnPx, 5);
+      const drawnPx = scene.hookScale * extent;
       // Default RigHook drawScale of 1 is the design extent — far too large for the card.
-      expect(scene.hookScale).toBeLessThan(0.55);
-      expect(drawnPx).toBeLessThanOrEqual(MIN_HOOK_PX);
+      expect(scene.hookScale).toBeLessThan(0.7);
+      expect(drawnPx).toBeGreaterThan(4);
+      expect(drawnPx).toBeLessThanOrEqual(MIN_HOOK_PX + 2);
       const slack = Math.max(DRAWING_TOLERANCE.sizePx, drawnPx * DRAWING_TOLERANCE.sizeRel);
-      if (truePx >= ANIMATION_MIN_HOOK_PX) {
+      if (truePx >= ANIMATION_MIN_HOOK_PX && hookOverallMm({ ...sample.hook, size: 16 }) * scene.pxPerMm >= ANIMATION_MIN_HOOK_PX) {
         expect(Math.abs(drawnPx - truePx)).toBeLessThanOrEqual(slack);
-      } else {
-        expect(drawnPx).toBe(ANIMATION_MIN_HOOK_PX);
       }
     }
+    const size12 = sceneFor(rig({ hook: { source: "manual", size: 12, barb: "barbless", pattern: "wide gape" } }));
+    const size18 = sceneFor(rig({ hook: { source: "manual", size: 18, barb: "barbless", pattern: "wide gape" } }));
+    expect(size12.hookScale * hookExtent(hookShape({ pattern: "wide gape" }), 12)).toBeGreaterThan(
+      size18.hookScale * hookExtent(hookShape({ pattern: "wide gape" }), 18) + 0.8,
+    );
     // Above the floor, a size-12 hook draws larger in pixels than a size-18.
     const pxPerMm = 2;
     const profile = hookShape({ pattern: "wide gape" });
