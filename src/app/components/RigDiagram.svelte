@@ -59,6 +59,7 @@
   const uid = `g${Math.random().toString(36).slice(2, 9)}`;
   const editable = $derived(Boolean(onMove));
   let selectedId = $state<string | null>(null);
+  let hookSelected = $state(false);
   let draggingId = $state<string | null>(null);
   let previewMm = $state<number | null>(null);
   let host = $state<HTMLDivElement | null>(null);
@@ -142,6 +143,7 @@
     const shot = rig.shot.find((item) => item.id === shotId);
     if (!shot) return;
     selectedId = shotId;
+    hookSelected = false;
     if (shot.group === "olivette") {
       olivetteText = String(shot.olivetteMarkingG ?? shot.weightG);
     } else if (shot.size) {
@@ -154,6 +156,7 @@
 
   function openAdd(positionMm: number, clientX: number, clientY: number, message: string | null) {
     selectedId = null;
+    hookSelected = false;
     const point = hostPoint(clientX, clientY) ?? { left: 40, top: 40 };
     const box = anchoredPopup(point, 240, 230);
     popup = { kind: "add", positionMm, left: box.left, top: box.top, message };
@@ -161,6 +164,7 @@
 
   function openHook(clientX: number, clientY: number) {
     selectedId = null;
+    hookSelected = true;
     hookEntry = rig.hook.source === "manual" ? "manual" : "library";
     hookPatternId = rig.hook.libraryId ?? LIBRARY_HOOK_PATTERNS[0]?.id ?? "light-wide-gape";
     hookPatternText = rig.hook.pattern ?? "";
@@ -173,6 +177,7 @@
 
   $effect(() => {
     selectedId;
+    hookSelected;
     previewMm;
     rig.shot;
     scene.height;
@@ -272,6 +277,7 @@
     closePopup();
     shotId = shotUnderPointer(event) ?? shotId;
     selectedId = shotId;
+    hookSelected = false;
     dragOrigin = { x: event.clientX, y: event.clientY, shotId };
     draggingId = null;
     previewMm = rig.shot.find((item) => item.id === shotId)?.positionMm ?? null;
@@ -337,6 +343,7 @@
   function onShotKey(event: KeyboardEvent, shotId: string) {
     if (!onMove && !onRemove) return;
     selectedId = shotId;
+    hookSelected = false;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       const rect = (event.currentTarget as Element).getBoundingClientRect();
@@ -365,10 +372,12 @@
       event.preventDefault();
       onRemove(shotId);
       selectedId = null;
+      hookSelected = false;
       closePopup();
     }
     if (event.key === "Escape") {
       selectedId = null;
+      hookSelected = false;
       closePopup();
     }
   }
@@ -475,7 +484,8 @@
     data-presentation={buoyancy.state}
     data-scale={scene.pxPerMm.toFixed(4)}
     data-break={scene.lineBreak ? "yes" : "no"}
-    data-selected={selectedId ?? ""}
+    data-selected={selectedId ?? (hookSelected ? "hook" : "")}
+    data-hook-selected={hookSelected ? "yes" : "no"}
     data-dragging={draggingId ? "yes" : "no"}
     data-popup={popup?.kind ?? ""}
     onpointerdown={onDiagramPointerDown}
@@ -515,20 +525,6 @@
       {#each scene.depthTicks as tick (tick.y)}
         <line x1="14" y1={tick.y} x2="24" y2={tick.y} stroke="#e7f4f7" stroke-width="1.2" />
       {/each}
-      <text x="28" y={scene.waterY + 14} font-size="11" fill="#f4fbfc">0</text>
-      {#if scene.overDepthMm > 0}
-        <text x="28" y={scene.bedY - 20} font-size="11" fill="#f4fbfc">{formatLength(rig.depthMm, rig.displayUnit)}</text>
-      {:else}
-        <text x="28" y={scene.hookY - 4} font-size="11" fill="#f4fbfc">{formatLength(rig.depthMm, rig.displayUnit)}</text>
-      {/if}
-      {#if Math.abs(rig.swimDepthMm - rig.depthMm) > 1}
-        <text
-          x="28"
-          y={scene.bedY - 6}
-          font-size="11"
-          fill="#f4fbfc"
-        >{formatLength(rig.swimDepthMm, rig.displayUnit)}</text>
-      {/if}
     </g>
 
     <PoleFloat metrics={scene.float} x={scene.lineX} top={scene.floatTop} {uid} />
@@ -572,9 +568,6 @@
         />
         <path d={breakMark(scene.lineBreak.yTop)} fill="none" stroke="#f7f4ec" stroke-width="1.6" stroke-linecap="round" />
         <path d={breakMark(scene.lineBreak.yBottom - 6)} fill="none" stroke="#f7f4ec" stroke-width="1.6" stroke-linecap="round" />
-        <text x={scene.lineX + 18} y={(scene.lineBreak.yTop + scene.lineBreak.yBottom) / 2 + 4} font-size="12" fill="#f4fbfc">
-          {formatLength(scene.lineBreak.omittedMm, rig.displayUnit)} not drawn
-        </text>
         <line
           x1={scene.lineX}
           y1={scene.lineBreak.yBottom}
@@ -624,23 +617,6 @@
           stroke-width={lineStrokePx(rig.hooklength.line.diameterMm, scene.pxPerMm)}
         />
       {/if}
-      <rect
-        x={shotAt(rig.hooklength.lengthMm).x - 116}
-        y={scene.overDepthMm > 0 && scene.joinY >= scene.bedY - 0.5 ? scene.joinY - 40 : scene.joinY - 22}
-        width="118"
-        height="16"
-        rx="4"
-        fill="#f7f4ec"
-        opacity="0.92"
-      />
-      <text
-        x={shotAt(rig.hooklength.lengthMm).x - 110}
-        y={scene.overDepthMm > 0 && scene.joinY >= scene.bedY - 0.5 ? scene.joinY - 28 : scene.joinY - 10}
-        font-size="11"
-        fill="#1a2428"
-      >
-        Hooklength {formatLength(rig.hooklength.lengthMm, rig.displayUnit)}
-      </text>
     </g>
 
     <g id="rig-shot-{uid}">
@@ -694,9 +670,11 @@
       {#if editable && onChangeHook}
         <g
           class="hook-hit"
+          class:selected={hookSelected}
           role="button"
           tabindex="0"
           aria-label="Edit hook, size {rig.hook.size}"
+          aria-pressed={hookSelected}
           onpointerdown={(event) => {
             event.stopPropagation();
             openHook(event.clientX, event.clientY);
@@ -706,10 +684,26 @@
               event.preventDefault();
               const rect = (event.currentTarget as Element).getBoundingClientRect();
               openHook(rect.left + rect.width / 2, rect.top + rect.height / 2);
+              return;
+            }
+            if (event.key === "Escape") {
+              hookSelected = false;
+              closePopup();
             }
           }}
         >
           <circle cx={scene.hookX} cy={scene.hookY} r={Math.max(hitR, 24)} fill="transparent" />
+          {#if hookSelected}
+            <circle
+              class="hook-select"
+              cx={scene.hookX}
+              cy={scene.hookY}
+              r={Math.max(16, 22 * scene.hookScale)}
+              fill="none"
+              stroke="#f4c14e"
+              stroke-width="2.4"
+            />
+          {/if}
           <RigHook
             x={scene.hookX}
             y={scene.hookY}
@@ -731,8 +725,19 @@
           {uid}
         />
       {/if}
-      {#if popup?.kind === "hook"}
-        <text x={scene.hookX + 28} y={scene.hookY + 16} font-size="12" fill="#f7f1e4">Hook {rig.hook.size}</text>
+      {#if hookSelected}
+        <g data-label-id="hook">
+          <rect
+            x={scene.hookX - 92}
+            y={scene.hookY - 22}
+            width="64"
+            height="18"
+            rx="5"
+            fill="#f7f4ec"
+            stroke="#d5cbb8"
+          />
+          <text x={scene.hookX - 86} y={scene.hookY - 9} font-size="11" fill="#1a2428">Hook {rig.hook.size}</text>
+        </g>
       {/if}
     </g>
 
@@ -823,7 +828,7 @@
           </label>
         {/if}
         <div class="popup-actions">
-          <button class="danger" type="button" onclick={() => { const id = editShot.id; closePopup(); selectedId = null; onRemove?.(id); }}>
+          <button class="danger" type="button" onclick={() => { const id = editShot.id; closePopup(); selectedId = null; hookSelected = false; onRemove?.(id); }}>
             Remove
           </button>
           <button type="button" onclick={closePopup}>Done</button>
@@ -882,6 +887,8 @@
     </p>
   {:else if editable && draggingId && liveMm !== null}
     <p class="diagram-live" aria-live="polite">{formatLength(liveMm, rig.displayUnit)} from the hook</p>
+  {:else if editable && hookSelected && popup?.kind !== "hook"}
+    <p class="diagram-live" aria-live="polite">Selected hook, size {rig.hook.size}. Enter opens the edit popup.</p>
   {:else if editable}
     <p class="diagram-live muted">Tap the line to add shot. Tap a shot to edit or remove it. Tap the hook to change the hook.</p>
   {/if}
@@ -900,6 +907,12 @@
   .hook-hit {
     cursor: pointer;
     touch-action: manipulation;
+    outline: none;
+  }
+
+  .hook-hit:focus-visible .hook-select {
+    stroke: #f7fdff;
+    stroke-width: 2;
   }
 
   .diagram-popup {
