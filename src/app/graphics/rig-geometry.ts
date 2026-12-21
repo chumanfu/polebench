@@ -70,7 +70,7 @@ export interface RigScene {
 
 const LABEL_HEIGHT = 18;
 /**
- * Fixed drawn height of an omitted span: slash marks plus the “not drawn” label.
+ * Fixed drawn height of an omitted span: slash marks for the collapsed line.
  * The omitted millimetres themselves do not add height.
  */
 export const BREAK_GAP_PX = 36;
