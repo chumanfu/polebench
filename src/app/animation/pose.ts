@@ -1,6 +1,7 @@
 import type { Rig, ShotItem } from "../../engine/index.js";
 import {
   ANIMATION_MIN_HOOK_PX,
+  MIN_HOOK_PX,
   buildScene,
   hookDrawScale,
   linePoint,
@@ -8,7 +9,6 @@ import {
   type FloatMetrics,
   type RigScene,
 } from "../graphics/rig-geometry.js";
-import { hookOverallMm } from "../graphics/real-size.js";
 import {
   bulkReach,
   cockDelayScale,
@@ -123,17 +123,21 @@ export function sceneFor(rig: Rig): RigScene {
   const scale = Math.max(ANIMATION_FLOAT_SCALE, readableBody / Math.max(base.float.bodyLength, 1));
   const float = scaleFloat(base.float, Math.min(scale, 1.15));
   // Hook uses the same pxPerMm as shot and line. The still drawing's 16 px floor
-  // would look oversized here, so the animation floor is lower.
-  const hookScale = hookDrawScale(rig.hook, base.pxPerMm, ANIMATION_MIN_HOOK_PX);
+  // would look oversized on a hanging hook, so the animation floor is lower.
+  // Over depth the hook lies on the bed and needs the still floor to stay readable.
+  const hookScale = hookDrawScale(
+    rig.hook,
+    base.pxPerMm,
+    base.overDepthMm > 1e-6 ? MIN_HOOK_PX : ANIMATION_MIN_HOOK_PX,
+  );
   const lineX = base.width * 0.34;
-  const hookDraw = Math.max(ANIMATION_MIN_HOOK_PX, hookOverallMm(rig.hook) * base.pxPerMm);
   return {
     ...base,
     // Leave more of the card for the trailing line.
     lineX,
     hookX: lineX + (base.hookX - base.lineX),
-    // The animation hook is shorter than the still floor, so rest its bend on the bed.
-    hookY: base.overDepthMm > 1e-6 ? base.bedY - hookDraw : base.hookY,
+    // Over depth the eye rests on the bed and the shank lies along it.
+    hookY: base.overDepthMm > 1e-6 ? base.bedY : base.hookY,
     float,
     floatTop: base.waterY - float.waterlineFromTip,
     hookScale,

@@ -113,8 +113,9 @@ const MIN_STROKE_PX = 1.15;
  * - A split shot is drawn at its lead-sphere diameter. When that diameter is
  *   under 6.4 px the mark is raised to 6.4 px so it stays visible. Spacing is
  *   not changed by that floor.
- * - The hook is drawn at its millimetre length, raised to 16 px when that
- *   length would be smaller. The line scale is unchanged.
+ * - The hook is drawn at its millimetre length. When a size-16 hook would be
+ *   smaller than 16 px, every size is raised by the same factor so a size 8
+ *   still draws larger than a size 20. The line scale is unchanged.
  * - Line stroke and stem width use a 1.15 px floor. True diameters are finer.
  * - When a break is used, every drawn span still uses the same pxPerMm. The
  *   omitted millimetres collapse into BREAK_GAP_PX; scene height follows the
@@ -130,19 +131,42 @@ export const DRAWING_TOLERANCE = {
 } as const;
 
 /**
- * Scale so RigHook's design extent matches millimetre length × pxPerMm,
- * raised to `minPx` when the true size would be too small to read.
+ * Drawn hook length in pixels.
+ * True millimetre length × pxPerMm is kept when a size-16 hook already meets
+ * `minPx`. Otherwise every size is scaled from that floored size-16 length,
+ * so changing UK size still changes the drawing.
+ */
+export function hookDrawnPx(
+  hook: Pick<HookInput, "size" | "libraryId" | "pattern">,
+  pxPerMm: number,
+  minPx: number = MIN_HOOK_PX,
+): number {
+  const mm = hookOverallMm(hook);
+  const scale = Math.max(pxPerMm, 0);
+  const truePx = mm * scale;
+  const refMm = hookOverallMm({ ...hook, size: 16 });
+  const refTrue = refMm * scale;
+  if (refTrue + 1e-6 >= minPx) return Math.max(minPx * 0.45, truePx);
+  return minPx * (mm / Math.max(refMm, 0.001));
+}
+
+/**
+ * Scale so RigHook's design extent matches the drawn hook length.
  */
 export function hookDrawScale(
   hook: Pick<HookInput, "size" | "libraryId" | "pattern">,
   pxPerMm: number,
   minPx: number = MIN_HOOK_PX,
 ): number {
-  const hookMm = hookOverallMm(hook);
-  const hookDraw = Math.max(minPx, hookMm * Math.max(pxPerMm, 0));
+  const hookDraw = hookDrawnPx(hook, pxPerMm, minPx);
   const baseExtent = hookExtent(hookShape(hook), hook.size);
   return hookDraw / Math.max(baseExtent, 1);
 }
+
+/** Shortest bed lay that still reads as line lying on the bottom, in drawing pixels. */
+export const MIN_BED_LAY_PX = 46;
+/** Hook shank lies along the bed when the rig is over depth. */
+export const OVERDEPTH_HOOK_ANGLE = -90;
 
 export function presentationWaterline(
   state: PresentationState,
@@ -399,8 +423,7 @@ export function isHiddenByBreak(
 export function buildScene(rig: Rig, width = 360): RigScene {
   const buoyancy = checkBuoyancy(rig.shot, rig.float.capacityG, rig.allowanceG);
   const readable = readablePxPerMm(rig);
-  const hookMm = hookOverallMm(rig.hook);
-  const hookPx = Math.max(MIN_HOOK_PX, hookMm * readable);
+  const hookPx = hookDrawnPx(rig.hook, readable, MIN_HOOK_PX);
   const fishingMm = Math.max(rig.depthMm, 1);
   const swimMm = Math.max(rig.swimDepthMm ?? rig.depthMm, 1);
   const belowHookMm = Math.max(0, swimMm - fishingMm);
@@ -454,17 +477,19 @@ export function buildScene(rig: Rig, width = 360): RigScene {
   }
   const fullLength = lineBreak === null;
 
-  const hookDraw = Math.max(MIN_HOOK_PX, hookMm * pxPerMm);
+  const hookDraw = hookDrawnPx(rig.hook, pxPerMm, MIN_HOOK_PX);
   const hookScale = hookDrawScale(rig.hook, pxPerMm, MIN_HOOK_PX);
   const lineX = width * 0.4;
   // Bed at swim depth. Extra line lies on that bed when fishing is longer than the swim.
   const bedY = overDepthMm > 1e-6 ? contactY : contactY + hookDraw + 16 + belowHookMm * pxPerMm;
-  const layRoom = Math.max(24, width - lineX - 28);
-  const layPxPerMm =
-    overDepthMm > 1e-6 ? Math.min(pxPerMm, layRoom / overDepthMm) : pxPerMm;
-  const hookX = overDepthMm > 1e-6 ? lineX + overDepthMm * layPxPerMm : lineX;
-  // Rest the hook on the bed. The hook art hangs from this anchor, so lift it by its drawn length.
-  const hookY = overDepthMm > 1e-6 ? bedY - hookDraw : contactY;
+  // Leave room for the hook lying to the right of the eye.
+  const layRoom = Math.max(MIN_BED_LAY_PX, width - lineX - hookDraw - 18);
+  let layPx = overDepthMm > 1e-6 ? overDepthMm * Math.min(pxPerMm, layRoom / overDepthMm) : 0;
+  if (overDepthMm > 1e-6) layPx = Math.min(layRoom, Math.max(MIN_BED_LAY_PX, layPx));
+  const layPxPerMm = overDepthMm > 1e-6 ? layPx / overDepthMm : pxPerMm;
+  const hookX = overDepthMm > 1e-6 ? lineX + layPx : lineX;
+  // Eye on the bed. The hook is rotated so the shank lies along the bottom.
+  const hookY = overDepthMm > 1e-6 ? bedY : contactY;
   const height = Math.max(hookY + hookDraw + BED_PX, bedY + BED_PX, waterY + 180);
   const mapper = {
     waterY,

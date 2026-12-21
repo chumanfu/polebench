@@ -16,6 +16,7 @@
   import { placePopupBox } from "../graphics/popup-anchor";
   import {
     OMITTED_LINE_MESSAGE,
+    OVERDEPTH_HOOK_ANGLE,
     buildScene,
     drawnShotCeilingMm,
     isHiddenByBreak,
@@ -251,7 +252,15 @@
   function nearHook(event: PointerEvent): boolean {
     const point = svgPoint(event);
     if (!point) return false;
-    return Math.hypot(point.x - scene.hookX, point.y - scene.hookY) <= Math.max(hitR + 4, 28);
+    const reach = Math.max(hitR + 4, 28);
+    if (scene.overDepthMm > 0) {
+      return (
+        point.x >= scene.hookX - reach &&
+        point.x <= scene.hookX + Math.max(reach, scene.hookScale * 40) &&
+        Math.abs(point.y - scene.bedY) <= reach
+      );
+    }
+    return Math.hypot(point.x - scene.hookX, point.y - scene.hookY) <= reach;
   }
 
   function nearLine(event: PointerEvent): boolean {
@@ -601,8 +610,8 @@
       {#if scene.overDepthMm > 0}
         <path
           d={scene.joinY < scene.bedY - 0.5
-            ? `M ${scene.lineX} ${scene.joinY + 6} L ${scene.lineX} ${scene.bedY} L ${scene.hookX} ${scene.bedY} L ${scene.hookX} ${scene.hookY}`
-            : `M ${shotAt(rig.hooklength.lengthMm).x} ${scene.bedY} L ${scene.hookX} ${scene.bedY} L ${scene.hookX} ${scene.hookY}`}
+            ? `M ${scene.lineX} ${scene.joinY + 6} L ${scene.lineX} ${scene.bedY} L ${scene.hookX} ${scene.bedY}`
+            : `M ${shotAt(rig.hooklength.lengthMm).x} ${scene.bedY} L ${scene.hookX} ${scene.bedY}`}
           fill="none"
           stroke="#245246"
           stroke-width={lineStrokePx(rig.hooklength.line.diameterMm, scene.pxPerMm)}
@@ -692,7 +701,12 @@
             }
           }}
         >
-          <circle cx={scene.hookX} cy={scene.hookY} r={Math.max(hitR, 24)} fill="transparent" />
+          <circle
+            cx={scene.overDepthMm > 0 ? scene.hookX + 14 : scene.hookX}
+            cy={scene.hookY}
+            r={Math.max(hitR, scene.overDepthMm > 0 ? 28 : 24)}
+            fill="transparent"
+          />
           {#if hookSelected}
             <circle
               class="hook-select"
@@ -711,6 +725,8 @@
             barbed={rig.hook.barb === "barbed"}
             profile={hookProfile}
             drawScale={scene.hookScale}
+            angle={scene.overDepthMm > 0 ? OVERDEPTH_HOOK_ANGLE : 0}
+            halo={scene.overDepthMm > 0}
             {uid}
           />
         </g>
@@ -722,6 +738,8 @@
           barbed={rig.hook.barb === "barbed"}
           profile={hookProfile}
           drawScale={scene.hookScale}
+          angle={scene.overDepthMm > 0 ? OVERDEPTH_HOOK_ANGLE : 0}
+          halo={scene.overDepthMm > 0}
           {uid}
         />
       {/if}
@@ -729,14 +747,14 @@
         <g data-label-id="hook">
           <rect
             x={scene.hookX - 92}
-            y={scene.hookY - 22}
+            y={scene.overDepthMm > 0 ? scene.bedY - 36 : scene.hookY - 22}
             width="64"
             height="18"
             rx="5"
             fill="#f7f4ec"
             stroke="#d5cbb8"
           />
-          <text x={scene.hookX - 86} y={scene.hookY - 9} font-size="11" fill="#1a2428">Hook {rig.hook.size}</text>
+          <text x={scene.hookX - 86} y={scene.overDepthMm > 0 ? scene.bedY - 23 : scene.hookY - 9} font-size="11" fill="#1a2428">Hook {rig.hook.size}</text>
         </g>
       {/if}
     </g>
