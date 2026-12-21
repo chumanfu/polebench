@@ -534,6 +534,20 @@
       {#each scene.depthTicks as tick (tick.y)}
         <line x1="14" y1={tick.y} x2="24" y2={tick.y} stroke="#e7f4f7" stroke-width="1.2" />
       {/each}
+      <text x="28" y={scene.waterY + 14} font-size="11" fill="#f4fbfc">0</text>
+      {#if scene.overDepthMm > 0}
+        <text x="28" y={scene.bedY - 20} font-size="11" fill="#f4fbfc">{formatLength(rig.depthMm, rig.displayUnit)}</text>
+      {:else}
+        <text x="28" y={scene.hookY - 4} font-size="11" fill="#f4fbfc">{formatLength(rig.depthMm, rig.displayUnit)}</text>
+      {/if}
+      {#if Math.abs(rig.swimDepthMm - rig.depthMm) > 1}
+        <text
+          x="28"
+          y={scene.bedY - 6}
+          font-size="11"
+          fill="#f4fbfc"
+        >{formatLength(rig.swimDepthMm, rig.displayUnit)}</text>
+      {/if}
     </g>
 
     <PoleFloat metrics={scene.float} x={scene.lineX} top={scene.floatTop} {uid} />
