@@ -20,8 +20,9 @@
     drawnShotCeilingMm,
     isHiddenByBreak,
     lineStrokePx,
+    linePoint,
     olivetteRadiiPx,
-    positionFromY,
+    positionFromPoint,
     positionY,
     shotRadiusPx,
   } from "../graphics/rig-geometry";
@@ -226,7 +227,8 @@
     let bestId: string | null = null;
     let bestDist = Infinity;
     for (const shot of displayShot) {
-      const dist = Math.hypot(point.x - scene.lineX, point.y - shotY(shot.positionMm));
+      const at = linePoint(scene, rig.depthMm, shot.positionMm);
+      const dist = Math.hypot(point.x - at.x, point.y - at.y);
       if (dist > hitR + 1) continue;
       if (dist < bestDist - 1) {
         bestId = shot.id;
@@ -244,14 +246,22 @@
   function nearHook(event: PointerEvent): boolean {
     const point = svgPoint(event);
     if (!point) return false;
-    return Math.hypot(point.x - scene.lineX, point.y - scene.hookY) <= Math.max(hitR + 4, 28);
+    return Math.hypot(point.x - scene.hookX, point.y - scene.hookY) <= Math.max(hitR + 4, 28);
   }
 
   function nearLine(event: PointerEvent): boolean {
     const point = svgPoint(event);
     if (!point) return false;
-    if (Math.abs(point.x - scene.lineX) > Math.max(hitR, 18)) return false;
-    return point.y >= stemTipY - 4 && point.y <= scene.hookY + 4;
+    const onHang =
+      Math.abs(point.x - scene.lineX) <= Math.max(hitR, 18) &&
+      point.y >= stemTipY - 4 &&
+      point.y <= scene.bedY + 4;
+    const onLay =
+      scene.overDepthMm > 0 &&
+      point.x >= scene.lineX - 4 &&
+      point.x <= scene.hookX + 8 &&
+      Math.abs(point.y - scene.bedY) <= Math.max(hitR, 18);
+    return onHang || onLay;
   }
 
   function onShotPointerDown(event: PointerEvent, shotId: string) {
@@ -279,12 +289,12 @@
       closePopup();
     }
     event.preventDefault();
-    const y = svgY(event);
-    if (y === null) return;
+    const point = svgPoint(event);
+    if (!point) return;
     previewMm = constrainShotPosition(
       rig,
       draggingId,
-      positionFromY(scene, rig.depthMm, y),
+      positionFromPoint(scene, rig.depthMm, point.x, point.y),
       rig.displayUnit,
       placementLimits,
     );
@@ -376,9 +386,9 @@
     if (!nearLine(event)) return;
     event.preventDefault();
     event.stopPropagation();
-    const y = svgY(event);
-    if (y === null) return;
-    const raw = positionFromY(scene, rig.depthMm, y);
+    const point = svgPoint(event);
+    if (!point) return;
+    const raw = positionFromPoint(scene, rig.depthMm, point.x, point.y);
     if (isHiddenByBreak(scene, raw)) {
       openAdd(raw, event.clientX, event.clientY, OMITTED_LINE_MESSAGE);
       return;
@@ -447,6 +457,10 @@
   function shotY(positionMm: number): number {
     return positionY(scene, rig.depthMm, positionMm);
   }
+
+  function shotAt(positionMm: number): { x: number; y: number } {
+    return linePoint(scene, rig.depthMm, positionMm);
+  }
 </script>
 
 <svelte:window onresize={() => measureHit()} />
@@ -497,16 +511,20 @@
     </g>
 
     <g id="rig-depth-{uid}">
-      <line x1="18" y1={scene.waterY} x2="18" y2={scene.hookY} stroke="#e7f4f7" stroke-width="1.2" opacity="0.85" />
+      <line x1="18" y1={scene.waterY} x2="18" y2={scene.overDepthMm > 0 ? scene.bedY : scene.hookY} stroke="#e7f4f7" stroke-width="1.2" opacity="0.85" />
       {#each scene.depthTicks as tick (tick.y)}
         <line x1="14" y1={tick.y} x2="24" y2={tick.y} stroke="#e7f4f7" stroke-width="1.2" />
       {/each}
       <text x="28" y={scene.waterY + 14} font-size="11" fill="#f4fbfc">0</text>
-      <text x="28" y={scene.hookY - 4} font-size="11" fill="#f4fbfc">{formatLength(rig.depthMm, rig.displayUnit)}</text>
+      {#if scene.overDepthMm > 0}
+        <text x="28" y={scene.bedY - 20} font-size="11" fill="#f4fbfc">{formatLength(rig.depthMm, rig.displayUnit)}</text>
+      {:else}
+        <text x="28" y={scene.hookY - 4} font-size="11" fill="#f4fbfc">{formatLength(rig.depthMm, rig.displayUnit)}</text>
+      {/if}
       {#if Math.abs(rig.swimDepthMm - rig.depthMm) > 1}
         <text
           x="28"
-          y={rig.swimDepthMm < rig.depthMm ? scene.bedY + 14 : scene.bedY - 6}
+          y={scene.bedY - 6}
           font-size="11"
           fill="#f4fbfc"
         >{formatLength(rig.swimDepthMm, rig.displayUnit)}</text>
@@ -561,7 +579,7 @@
           x1={scene.lineX}
           y1={scene.lineBreak.yBottom}
           x2={scene.lineX}
-          y2={scene.joinY}
+          y2={Math.min(scene.joinY, scene.overDepthMm > 0 ? scene.bedY : scene.joinY)}
           stroke="#102027"
           stroke-width={lineStrokePx(rig.mainline.diameterMm, scene.pxPerMm)}
         />
@@ -570,34 +588,69 @@
           x1={scene.lineX}
           y1={stemTipY}
           x2={scene.lineX}
-          y2={scene.joinY}
+          y2={scene.overDepthMm > 0 ? Math.min(scene.joinY, scene.bedY) : scene.joinY}
           stroke="#102027"
           stroke-width={lineStrokePx(rig.mainline.diameterMm, scene.pxPerMm)}
         />
       {/if}
-      <ellipse cx={scene.lineX} cy={scene.joinY - 3} rx="3.2" ry="4.2" fill="none" stroke="#1c2a30" stroke-width="1.1" />
-      <ellipse cx={scene.lineX} cy={scene.joinY + 3} rx="3.2" ry="4.2" fill="none" stroke="#245246" stroke-width="1.1" />
-      <line
-        x1={scene.lineX}
-        y1={scene.joinY + 6}
-        x2={scene.lineX}
-        y2={scene.hookY - 8}
-        stroke="#245246"
-        stroke-width={lineStrokePx(rig.hooklength.line.diameterMm, scene.pxPerMm)}
+      {#if scene.overDepthMm > 0 && scene.joinY >= scene.bedY - 0.5}
+        <line
+          x1={scene.lineX}
+          y1={scene.bedY}
+          x2={shotAt(rig.hooklength.lengthMm).x}
+          y2={scene.bedY}
+          stroke="#102027"
+          stroke-width={lineStrokePx(rig.mainline.diameterMm, scene.pxPerMm)}
+        />
+      {/if}
+      <ellipse cx={shotAt(rig.hooklength.lengthMm).x} cy={scene.joinY - 3} rx="3.2" ry="4.2" fill="none" stroke="#1c2a30" stroke-width="1.1" />
+      <ellipse cx={shotAt(rig.hooklength.lengthMm).x} cy={scene.joinY + 3} rx="3.2" ry="4.2" fill="none" stroke="#245246" stroke-width="1.1" />
+      {#if scene.overDepthMm > 0}
+        <path
+          d={scene.joinY < scene.bedY - 0.5
+            ? `M ${scene.lineX} ${scene.joinY + 6} L ${scene.lineX} ${scene.bedY} L ${scene.hookX} ${scene.bedY} L ${scene.hookX} ${scene.hookY}`
+            : `M ${shotAt(rig.hooklength.lengthMm).x} ${scene.bedY} L ${scene.hookX} ${scene.bedY} L ${scene.hookX} ${scene.hookY}`}
+          fill="none"
+          stroke="#245246"
+          stroke-width={lineStrokePx(rig.hooklength.line.diameterMm, scene.pxPerMm)}
+        />
+      {:else}
+        <line
+          x1={scene.lineX}
+          y1={scene.joinY + 6}
+          x2={scene.lineX}
+          y2={scene.hookY - 8}
+          stroke="#245246"
+          stroke-width={lineStrokePx(rig.hooklength.line.diameterMm, scene.pxPerMm)}
+        />
+      {/if}
+      <rect
+        x={shotAt(rig.hooklength.lengthMm).x - 116}
+        y={scene.overDepthMm > 0 && scene.joinY >= scene.bedY - 0.5 ? scene.joinY - 40 : scene.joinY - 22}
+        width="118"
+        height="16"
+        rx="4"
+        fill="#f7f4ec"
+        opacity="0.92"
       />
-      <rect x="28" y={scene.joinY - 22} width="118" height="16" rx="4" fill="#f7f4ec" opacity="0.92" />
-      <text x="34" y={scene.joinY - 10} font-size="11" fill="#1a2428">
+      <text
+        x={shotAt(rig.hooklength.lengthMm).x - 110}
+        y={scene.overDepthMm > 0 && scene.joinY >= scene.bedY - 0.5 ? scene.joinY - 28 : scene.joinY - 10}
+        font-size="11"
+        fill="#1a2428"
+      >
         Hooklength {formatLength(rig.hooklength.lengthMm, rig.displayUnit)}
       </text>
     </g>
 
     <g id="rig-shot-{uid}">
       {#each paintShot as shot (shot.id)}
-        {@const y = shotY(shot.positionMm)}
+        {@const at = shotAt(shot.positionMm)}
+        {@const y = at.y}
         {#if shot.group === "olivette"}
           {@const radii = olivetteRadiiPx(shot.olivetteMarkingG ?? shot.weightG, scene.pxPerMm)}
           <OlivetteMark
-            x={scene.lineX}
+            x={at.x}
             {y}
             rx={radii.rx}
             ry={radii.ry}
@@ -612,7 +665,7 @@
           />
         {:else}
           <SplitShot
-            x={scene.lineX}
+            x={at.x}
             {y}
             r={shotRadiusPx(shot, scene.pxPerMm)}
             shotId={shot.id}
@@ -629,10 +682,11 @@
     </g>
 
     {#if draggingId && liveMm !== null}
-      {@const y = shotY(liveMm)}
+      {@const at = shotAt(liveMm)}
+      {@const y = at.y}
       <g id="rig-live-distance-{uid}" aria-hidden="true">
-        <rect x={scene.lineX + 28} y={y - 28} width="78" height="18" rx="4" fill="#102027" opacity="0.92" />
-        <text x={scene.lineX + 32} y={y - 15} font-size="11" fill="#f7f1e4">{formatLength(liveMm, rig.displayUnit)}</text>
+        <rect x={at.x + 28} y={y - 28} width="78" height="18" rx="4" fill="#102027" opacity="0.92" />
+        <text x={at.x + 32} y={y - 15} font-size="11" fill="#f7f1e4">{formatLength(liveMm, rig.displayUnit)}</text>
       </g>
     {/if}
 
@@ -655,9 +709,9 @@
             }
           }}
         >
-          <circle cx={scene.lineX} cy={scene.hookY} r={Math.max(hitR, 24)} fill="transparent" />
+          <circle cx={scene.hookX} cy={scene.hookY} r={Math.max(hitR, 24)} fill="transparent" />
           <RigHook
-            x={scene.lineX}
+            x={scene.hookX}
             y={scene.hookY}
             size={rig.hook.size}
             barbed={rig.hook.barb === "barbed"}
@@ -668,7 +722,7 @@
         </g>
       {:else}
         <RigHook
-          x={scene.lineX}
+          x={scene.hookX}
           y={scene.hookY}
           size={rig.hook.size}
           barbed={rig.hook.barb === "barbed"}
@@ -678,7 +732,7 @@
         />
       {/if}
       {#if popup?.kind === "hook"}
-        <text x={scene.lineX + 28} y={scene.hookY + 16} font-size="12" fill="#f7f1e4">Hook {rig.hook.size}</text>
+        <text x={scene.hookX + 28} y={scene.hookY + 16} font-size="12" fill="#f7f1e4">Hook {rig.hook.size}</text>
       {/if}
     </g>
 
@@ -691,14 +745,14 @@
         {#if show}
           <g data-label-id={label.id}>
             <path
-              d={leader(label.anchorY, label.labelY, scene.lineX + 8, scene.lineX + 28)}
+              d={leader(label.anchorY, label.labelY, (label.shotIds?.[0] ? shotAt(rig.shot.find((item) => item.id === label.shotIds?.[0])?.positionMm ?? 0).x : scene.lineX) + 8, (label.shotIds?.[0] ? shotAt(rig.shot.find((item) => item.id === label.shotIds?.[0])?.positionMm ?? 0).x : scene.lineX) + 28)}
               fill="none"
               stroke="#f4efe4"
               stroke-width="1"
               opacity="0.9"
             />
             <rect
-              x={scene.lineX + 28}
+              x={(label.shotIds?.[0] ? shotAt(rig.shot.find((item) => item.id === label.shotIds?.[0])?.positionMm ?? 0).x : scene.lineX) + 28}
               y={label.labelY - label.height / 2}
               width="148"
               height={label.height}
@@ -706,7 +760,7 @@
               fill="#f7f4ec"
               stroke="#d5cbb8"
             />
-            <text x={scene.lineX + 34} y={label.labelY + 4} font-size="11" fill="#1a2428">{label.text}</text>
+            <text x={(label.shotIds?.[0] ? shotAt(rig.shot.find((item) => item.id === label.shotIds?.[0])?.positionMm ?? 0).x : scene.lineX) + 34} y={label.labelY + 4} font-size="11" fill="#1a2428">{label.text}</text>
           </g>
         {/if}
       {/each}

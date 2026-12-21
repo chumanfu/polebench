@@ -56,7 +56,8 @@ import {
 } from "../src/app/animation/hooklength.js";
 import { hookProgress, planFall, settleShare, shotProgress, motionFor, sinkSpeed } from "../src/app/animation/fall.js";
 import { fallContext } from "../src/app/animation/pose.js";
-import { buildScene } from "../src/app/graphics/rig-geometry.js";
+import { buildScene, linePoint } from "../src/app/graphics/rig-geometry.js";
+import { feetInchesToMm, inchesToMm } from "../src/engine/units.js";
 import { countOvershoots, createSpring, springSettled, stepSpring } from "../src/app/animation/spring.js";
 import { idleBob, surfaceOffset } from "../src/app/animation/water.js";
 import { rig } from "./helpers.js";
@@ -303,6 +304,28 @@ describe("resting pose", () => {
     for (const shot of pose.shots) expect(shot.x).toBeCloseTo(scene.lineX, 5);
     expect(pose.hook.x).toBeCloseTo(scene.lineX, 5);
     expect(pose.hook.y).toBeGreaterThan(pose.shots[pose.shots.length - 1]!.y);
+  });
+
+  it("lays the extra line on the bed once an over-depth rig has settled", () => {
+    const sample = rig({
+      depthMm: feetInchesToMm(6, 0),
+      swimDepthMm: feetInchesToMm(4, 0),
+      hooklength: {
+        lengthMm: inchesToMm(4),
+        line: { source: "manual", diameterMm: 0.14 },
+      },
+      shot: [{ id: "d1", size: "No. 10", weightG: 0.04, positionMm: inchesToMm(8), group: "dropper" }],
+    });
+    const { scene, pose } = settledPose(sample);
+    expect(scene.overDepthMm).toBeGreaterThan(10);
+    expect(pose.hook.x).toBeGreaterThan(scene.lineX + 8);
+    expect(pose.hook.y).toBeLessThanOrEqual(scene.bedY + 0.5);
+    expect(pose.hook.y).toBeGreaterThan(scene.bedY - 20);
+    const contact = `${scene.lineX.toFixed(2)} ${scene.bedY.toFixed(2)}`;
+    expect(pose.linePath).toContain(contact);
+    const laid = linePoint(scene, sample.depthMm, inchesToMm(2));
+    expect(laid.y).toBeCloseTo(scene.bedY, 5);
+    expect(laid.x).toBeGreaterThan(scene.lineX);
   });
 });
 
