@@ -7,6 +7,8 @@ import {
   chooseCompactBreak,
   drawnShotCeilingMm,
   isHiddenByBreak,
+  linePoint,
+  positionFromPoint,
   positionFromY,
   positionY,
   shotRadiusPx,
@@ -198,7 +200,7 @@ describe("still drawing scale", () => {
     expect(scene.bedY - scene.hookY).toBeLessThan(belowHook + 80);
   });
 
-  it("places the bed above the hook when fishing over depth", () => {
+  it("lays the extra line and hook on the bed when fishing over depth", () => {
     const sample = rig({
       depthMm: feetInchesToMm(6, 0),
       swimDepthMm: feetInchesToMm(4, 0),
@@ -209,7 +211,20 @@ describe("still drawing scale", () => {
       shot: [{ id: "d1", size: "No. 10", weightG: 0.04, positionMm: inchesToMm(8), group: "dropper" }],
     });
     const scene = buildScene(sample, 360);
-    expect(scene.bedY).toBeLessThan(scene.hookY);
+    expect(scene.overDepthMm).toBeCloseTo(feetInchesToMm(2, 0), 5);
+    expect(scene.hookY).toBeLessThanOrEqual(scene.bedY + 0.5);
+    expect(scene.hookX).toBeGreaterThan(scene.lineX + 8);
+    const hook = linePoint(scene, sample.depthMm, 0);
+    const contact = linePoint(scene, sample.depthMm, scene.overDepthMm);
+    expect(hook.y).toBeCloseTo(scene.bedY, 5);
+    expect(contact.x).toBeCloseTo(scene.lineX, 5);
+    expect(contact.y).toBeCloseTo(scene.bedY, 5);
+    expect(hook.x).toBeGreaterThan(contact.x);
+    const restored = positionFromPoint(scene, sample.depthMm, hook.x, hook.y);
+    expect(restored).toBeCloseTo(0, 5);
+    const midLay = linePoint(scene, sample.depthMm, inchesToMm(12));
+    expect(midLay.y).toBeCloseTo(scene.bedY, 5);
+    expect(midLay.x).toBeGreaterThan(scene.lineX);
   });
 
   it("scales the hook and an olivette from their millimetre sizes", () => {

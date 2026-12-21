@@ -46,10 +46,16 @@ export interface RigScene {
   width: number;
   height: number;
   lineX: number;
+  /** Hook anchor. Equals lineX unless the extra over-depth line lies on the bed. */
+  hookX: number;
   waterY: number;
   bedY: number;
   hookY: number;
   joinY: number;
+  /** Fishing length past the swim, in millimetres. Zero when the hook hangs above the bed. */
+  overDepthMm: number;
+  /** Horizontal scale for the line lying on the bed. Matches pxPerMm when that lay fits. */
+  layPxPerMm: number;
   float: FloatMetrics;
   floatTop: number;
   labels: PlacedLabel[];
@@ -196,22 +202,99 @@ export function yForDepth(positionFromHookMm: number, depthMm: number, waterY: n
   return hookY - t * (hookY - waterY);
 }
 
-export function positionY(scene: Pick<RigScene, "waterY" | "hookY" | "pxPerMm" | "lineBreak">, depthMm: number, positionFromHookMm: number): number {
-  const fromHook = Math.min(depthMm, Math.max(0, positionFromHookMm));
+type LineScene = Pick<
+  RigScene,
+  "waterY" | "hookY" | "bedY" | "pxPerMm" | "lineBreak" | "lineX" | "hookX" | "overDepthMm" | "layPxPerMm"
+>;
+
+function overDepthOf(scene: { overDepthMm?: number }): number {
+  return scene.overDepthMm && scene.overDepthMm > 1e-6 ? scene.overDepthMm : 0;
+}
+
+/** Vertical y for a hanging position measured up from the bed contact. */
+function hangingY(
+  scene: Pick<RigScene, "waterY" | "bedY" | "hookY" | "pxPerMm" | "lineBreak">,
+  swimMm: number,
+  hangFromBedMm: number,
+  overDepthMm: number,
+): number {
+  const hang = Math.min(swimMm, Math.max(0, hangFromBedMm));
   const gap = scene.lineBreak;
-  if (!gap) return scene.waterY + (depthMm - fromHook) * scene.pxPerMm;
-  if (fromHook >= gap.fromMm) return scene.waterY + (depthMm - fromHook) * scene.pxPerMm;
-  if (fromHook <= gap.toMm) return scene.hookY - fromHook * scene.pxPerMm;
-  const span = Math.max(gap.fromMm - gap.toMm, 0.001);
-  const t = (gap.fromMm - fromHook) / span;
+  if (!gap) return scene.bedY - hang * scene.pxPerMm;
+  const fromMm = gap.fromMm - overDepthMm;
+  const toMm = gap.toMm - overDepthMm;
+  if (hang >= fromMm) return scene.waterY + (swimMm - hang) * scene.pxPerMm;
+  if (hang <= toMm) return scene.bedY - hang * scene.pxPerMm;
+  const span = Math.max(fromMm - toMm, 0.001);
+  const t = (fromMm - hang) / span;
   return gap.yTop + t * (gap.yBottom - gap.yTop);
 }
 
+export function positionY(
+  scene: Pick<RigScene, "waterY" | "hookY" | "bedY" | "pxPerMm" | "lineBreak"> &
+    Partial<Pick<RigScene, "lineX" | "hookX" | "overDepthMm" | "layPxPerMm">>,
+  depthMm: number,
+  positionFromHookMm: number,
+): number {
+  return linePoint(scene, depthMm, positionFromHookMm).y;
+}
+
+export function linePoint(
+  scene: Pick<RigScene, "waterY" | "hookY" | "bedY" | "pxPerMm" | "lineBreak"> &
+    Partial<Pick<RigScene, "lineX" | "hookX" | "overDepthMm" | "layPxPerMm">>,
+  depthMm: number,
+  positionFromHookMm: number,
+): { x: number; y: number } {
+  const fromHook = Math.min(depthMm, Math.max(0, positionFromHookMm));
+  const over = overDepthOf(scene);
+  const lineX = scene.lineX ?? 0;
+  if (over > 0 && fromHook <= over + 1e-6) {
+    const lay = scene.layPxPerMm || scene.pxPerMm;
+    return { x: lineX + (over - fromHook) * lay, y: scene.bedY };
+  }
+  if (over > 0) {
+    const swimMm = Math.max(depthMm - over, 1);
+    return { x: lineX, y: hangingY(scene, swimMm, fromHook - over, over) };
+  }
+  const gap = scene.lineBreak;
+  let y: number;
+  if (!gap) y = scene.waterY + (depthMm - fromHook) * scene.pxPerMm;
+  else if (fromHook >= gap.fromMm) y = scene.waterY + (depthMm - fromHook) * scene.pxPerMm;
+  else if (fromHook <= gap.toMm) y = scene.hookY - fromHook * scene.pxPerMm;
+  else {
+    const span = Math.max(gap.fromMm - gap.toMm, 0.001);
+    const t = (gap.fromMm - fromHook) / span;
+    y = gap.yTop + t * (gap.yBottom - gap.yTop);
+  }
+  return { x: lineX, y };
+}
+
 export function positionFromY(
-  scene: Pick<RigScene, "waterY" | "hookY" | "pxPerMm" | "lineBreak">,
+  scene: Pick<RigScene, "waterY" | "hookY" | "bedY" | "pxPerMm" | "lineBreak"> &
+    Partial<Pick<RigScene, "overDepthMm">>,
   depthMm: number,
   y: number,
 ): number {
+  const over = overDepthOf(scene);
+  if (over > 0) {
+    if (y >= scene.bedY - 0.5) return 0;
+    const swimMm = Math.max(depthMm - over, 1);
+    const gap = scene.lineBreak;
+    let hang: number;
+    if (!gap) {
+      hang = (scene.bedY - y) / Math.max(scene.pxPerMm, 0.0001);
+    } else if (y <= gap.yTop) {
+      hang = swimMm - (y - scene.waterY) / Math.max(scene.pxPerMm, 0.0001);
+    } else if (y >= gap.yBottom) {
+      hang = (scene.bedY - y) / Math.max(scene.pxPerMm, 0.0001);
+    } else {
+      const t = (y - gap.yTop) / Math.max(gap.yBottom - gap.yTop, 0.001);
+      const fromMm = gap.fromMm - over;
+      const toMm = gap.toMm - over;
+      hang = fromMm - t * (fromMm - toMm);
+    }
+    return Math.min(depthMm, Math.max(over, hang + over));
+  }
   const gap = scene.lineBreak;
   if (!gap) {
     const fromWater = (y - scene.waterY) / Math.max(scene.pxPerMm, 0.0001);
@@ -227,6 +310,25 @@ export function positionFromY(
   }
   const t = (y - gap.yTop) / Math.max(gap.yBottom - gap.yTop, 0.001);
   return gap.fromMm - t * (gap.fromMm - gap.toMm);
+}
+
+/** Closest line position for a drawing point, including the length lying on the bed. */
+export function positionFromPoint(
+  scene: LineScene,
+  depthMm: number,
+  x: number,
+  y: number,
+): number {
+  const over = overDepthOf(scene);
+  if (over > 0) {
+    const lay = scene.layPxPerMm || scene.pxPerMm;
+    const onLay = x >= scene.lineX - 2 && Math.abs(y - scene.bedY) <= Math.abs(x - scene.lineX) + 8;
+    if (onLay && x >= scene.lineX) {
+      const along = (x - scene.lineX) / Math.max(lay, 0.0001);
+      return Math.min(over, Math.max(0, over - along));
+    }
+  }
+  return positionFromY(scene, depthMm, y);
 }
 
 function highestOccupiedMm(rig: Rig): number {
@@ -303,8 +405,9 @@ export function buildScene(rig: Rig, width = 360): RigScene {
   const swimMm = Math.max(rig.swimDepthMm ?? rig.depthMm, 1);
   const belowHookMm = Math.max(0, swimMm - fishingMm);
   const overDepthMm = Math.max(0, fishingMm - swimMm);
-  // Fit the taller of fishing length or swim depth (over depth hangs past the bed).
-  const columnMm = Math.max(fishingMm, swimMm);
+  // Vertical column is the swim. Extra fishing length lies on the bed instead of hanging past it.
+  const columnMm = swimMm;
+  const layoutRig = overDepthMm > 1e-6 ? hangingLayoutRig(rig, overDepthMm) : rig;
   const availableLine = MAX_SCENE_HEIGHT - SKY_PX - BED_PX - hookPx - 18;
   const preferredLine = PREFERRED_SCENE_HEIGHT - SKY_PX - BED_PX - hookPx - 18;
   const fit = availableLine / columnMm;
@@ -318,7 +421,7 @@ export function buildScene(rig: Rig, width = 360): RigScene {
   let useBreak = !(fitsAtReadable && fitsPreferred);
   let chosen: { fromMm: number; toMm: number } | null = null;
   if (useBreak) {
-    chosen = chooseCompactBreak(rig, buoyancy);
+    chosen = chooseCompactBreak(layoutRig, buoyancy);
     if (!chosen) {
       // No empty span can hold the omitted length. Fit the full column on one smaller scale.
       useBreak = false;
@@ -332,37 +435,48 @@ export function buildScene(rig: Rig, width = 360): RigScene {
   const waterY = floatTopWanted < 10 ? provisionalWater + (10 - floatTopWanted) : provisionalWater;
 
   let lineBreak: LineBreak | null = null;
-  let hookY: number;
+  let contactY: number;
+  const hangMm = overDepthMm > 1e-6 ? swimMm : fishingMm;
   if (useBreak && chosen) {
-    const yTop = waterY + (fishingMm - chosen.fromMm) * pxPerMm;
+    const yTop = waterY + (hangMm - chosen.fromMm) * pxPerMm;
     const yBottom = yTop + BREAK_GAP_PX;
-    hookY = yBottom + chosen.toMm * pxPerMm;
+    contactY = yBottom + chosen.toMm * pxPerMm;
     lineBreak = {
-      fromMm: chosen.fromMm,
-      toMm: chosen.toMm,
+      fromMm: chosen.fromMm + overDepthMm,
+      toMm: chosen.toMm + overDepthMm,
       omittedMm: chosen.fromMm - chosen.toMm,
       yTop,
       yBottom,
       gapPx: BREAK_GAP_PX,
     };
   } else {
-    hookY = waterY + fishingMm * pxPerMm;
+    contactY = waterY + hangMm * pxPerMm;
   }
   const fullLength = lineBreak === null;
 
   const hookDraw = Math.max(MIN_HOOK_PX, hookMm * pxPerMm);
   const hookScale = hookDrawScale(rig.hook, pxPerMm, MIN_HOOK_PX);
   const lineX = width * 0.4;
-  const mapper = { waterY, hookY, pxPerMm, lineBreak };
-  // Bed at swim depth. Above the hook when fishing over depth; below when fishing up.
-  let bedY: number;
-  if (overDepthMm > 1e-6) {
-    const bedFromHookMm = fishingMm - swimMm;
-    bedY = positionY(mapper, fishingMm, bedFromHookMm);
-  } else {
-    bedY = hookY + hookDraw + 16 + belowHookMm * pxPerMm;
-  }
+  // Bed at swim depth. Extra line lies on that bed when fishing is longer than the swim.
+  const bedY = overDepthMm > 1e-6 ? contactY : contactY + hookDraw + 16 + belowHookMm * pxPerMm;
+  const layRoom = Math.max(24, width - lineX - 28);
+  const layPxPerMm =
+    overDepthMm > 1e-6 ? Math.min(pxPerMm, layRoom / overDepthMm) : pxPerMm;
+  const hookX = overDepthMm > 1e-6 ? lineX + overDepthMm * layPxPerMm : lineX;
+  // Rest the hook on the bed. The hook art hangs from this anchor, so lift it by its drawn length.
+  const hookY = overDepthMm > 1e-6 ? bedY - hookDraw : contactY;
   const height = Math.max(hookY + hookDraw + BED_PX, bedY + BED_PX, waterY + 180);
+  const mapper = {
+    waterY,
+    hookY,
+    bedY,
+    pxPerMm,
+    lineBreak,
+    lineX,
+    hookX,
+    overDepthMm,
+    layPxPerMm,
+  };
   const joinY = positionY(mapper, rig.depthMm, rig.hooklength.lengthMm);
   const floatTop = waterY - metrics.waterlineFromTip;
 
@@ -375,12 +489,13 @@ export function buildScene(rig: Rig, width = 360): RigScene {
       text: callout.text,
       height: LABEL_HEIGHT,
     })),
-    { top: waterY + 8, bottom: hookY - 6, gap: 6 },
+    { top: waterY + 8, bottom: Math.min(hookY, bedY) - 6, gap: 6 },
   );
 
   const depthTicks = [0, 0.25, 0.5, 0.75, 1]
     .map((fraction) => {
-      const positionMm = fishingMm * (1 - fraction);
+      const positionMm =
+        overDepthMm > 1e-6 ? overDepthMm + swimMm * (1 - fraction) : fishingMm * (1 - fraction);
       return {
         positionMm,
         y: positionY(mapper, fishingMm, positionMm),
@@ -395,17 +510,20 @@ export function buildScene(rig: Rig, width = 360): RigScene {
     .map(({ y, label }) => ({ y, label }));
 
   if (Math.abs(swimMm - fishingMm) > 1) {
-    depthTicks.push({ y: overDepthMm > 0 ? bedY + 12 : bedY - 8, label: "swim" });
+    depthTicks.push({ y: overDepthMm > 0 ? bedY - 8 : bedY - 8, label: "swim" });
   }
 
   return {
     width,
     height,
     lineX,
+    hookX,
     waterY,
     bedY,
     hookY,
     joinY,
+    overDepthMm,
+    layPxPerMm,
     float: metrics,
     floatTop,
     labels,
@@ -415,6 +533,22 @@ export function buildScene(rig: Rig, width = 360): RigScene {
     lineBreak,
     hookScale,
     fullLength,
+  };
+}
+
+/** Vertical layout rig: positions measured up from the bed contact, depth = swim. */
+function hangingLayoutRig(rig: Rig, overDepthMm: number): Rig {
+  const hang = (mm: number) => Math.max(0, mm - overDepthMm);
+  return {
+    ...rig,
+    depthMm: Math.max(1, rig.depthMm - overDepthMm),
+    hooklength: {
+      ...rig.hooklength,
+      lengthMm: Math.max(1, rig.hooklength.lengthMm - overDepthMm),
+    },
+    shot: rig.shot
+      .filter((shot) => shot.positionMm > overDepthMm + 1e-6)
+      .map((shot) => ({ ...shot, positionMm: hang(shot.positionMm) })),
   };
 }
 

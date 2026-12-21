@@ -3,10 +3,12 @@ import {
   ANIMATION_MIN_HOOK_PX,
   buildScene,
   hookDrawScale,
+  linePoint,
   positionY,
   type FloatMetrics,
   type RigScene,
 } from "../graphics/rig-geometry.js";
+import { hookOverallMm } from "../graphics/real-size.js";
 import {
   bulkReach,
   cockDelayScale,
@@ -123,10 +125,15 @@ export function sceneFor(rig: Rig): RigScene {
   // Hook uses the same pxPerMm as shot and line. The still drawing's 16 px floor
   // would look oversized here, so the animation floor is lower.
   const hookScale = hookDrawScale(rig.hook, base.pxPerMm, ANIMATION_MIN_HOOK_PX);
+  const lineX = base.width * 0.34;
+  const hookDraw = Math.max(ANIMATION_MIN_HOOK_PX, hookOverallMm(rig.hook) * base.pxPerMm);
   return {
     ...base,
     // Leave more of the card for the trailing line.
-    lineX: base.width * 0.34,
+    lineX,
+    hookX: lineX + (base.hookX - base.lineX),
+    // The animation hook is shorter than the still floor, so rest its bend on the bed.
+    hookY: base.overDepthMm > 1e-6 ? base.bedY - hookDraw : base.hookY,
     float,
     floatTop: base.waterY - float.waterlineFromTip,
     hookScale,
@@ -135,6 +142,10 @@ export function sceneFor(rig: Rig): RigScene {
 
 function shotY(scene: RigScene, rig: Rig, positionMm: number): number {
   return positionY(scene, rig.depthMm, positionMm);
+}
+
+function shotPoint(scene: RigScene, rig: Rig, positionMm: number): { x: number; y: number } {
+  return linePoint(scene, rig.depthMm, positionMm);
 }
 
 export function fallContext(rig: Rig): FallContext {
@@ -231,6 +242,8 @@ function lineThrough(
   right: number,
   /** Spans from this index onward are already shaped (free hooklength arc). */
   plainFromIndex = Number.POSITIVE_INFINITY,
+  /** When set, a settled span lying on the bed stays straight so it does not bow into the mud. */
+  bedY = Number.POSITIVE_INFINITY,
 ): string {
   const drawn = linePoints(points, waterY, phase, amplitude);
   if (drawn.length === 0) return "";
@@ -242,7 +255,8 @@ function lineThrough(
     const alongStem = i === 0;
     const underwater = point.y >= waterY - 1 && next.y >= waterY - 1;
     const preShaped = i >= plainFromIndex;
-    const bow = alongStem || !underwater || preShaped ? 0 : spanSag(point, next, sag);
+    const onBed = sag.settled && Math.min(point.y, next.y) >= bedY - 2;
+    const bow = alongStem || !underwater || preShaped || onBed ? 0 : spanSag(point, next, sag);
     const belly = bow > 0.4 ? sagBetween(point, next, bow, 5) : [];
     if (belly.length === 0) {
       path += ` L ${next.x.toFixed(2)} ${next.y.toFixed(2)}`;
@@ -345,9 +359,10 @@ export function poseAt(input: PoseInput): AnimationPose {
   const laidScale = Math.min(0.22, trailRoom / Math.max(rig.depthMm, 1));
 
   const shotPoses: ShotPose[] = shots.map((shot, index) => {
+    const laidOnBed = shotPoint(scene, rig, shot.positionMm);
     const settled = {
-      x: scene.lineX + (floatX - scene.lineX),
-      y: shotY(scene, rig, shot.positionMm) + bob,
+      x: laidOnBed.x + (floatX - scene.lineX),
+      y: laidOnBed.y + bob,
     };
     // Trail follows the real distance from the float, so spacing stays visible on the surface.
     const fromFloat = Math.max(0, rig.depthMm - shot.positionMm);
@@ -446,7 +461,7 @@ export function poseAt(input: PoseInput): AnimationPose {
     }
   }
 
-  const hookSettled = { x: scene.lineX + (floatX - scene.lineX), y: scene.hookY + bob };
+  const hookSettled = { x: scene.hookX + (floatX - scene.lineX), y: scene.hookY + bob };
   const shotsLowToHigh = orderedShot(rig.shot);
   const lastShotItem = shotsLowToHigh[shotsLowToHigh.length - 1];
   const lastShot = shotPoses[shotPoses.length - 1];
@@ -489,13 +504,15 @@ export function poseAt(input: PoseInput): AnimationPose {
   }
   if (done || hookFall >= 0.98) {
     hook = { x: hookSettled.x, y: hookSettled.y };
+    const joinPoint = shotPoint(scene, rig, rig.hooklength.lengthMm);
     join = {
-      x: hookSettled.x,
-      y: Math.min(shotY(scene, rig, rig.hooklength.lengthMm) + bob, hook.y - 8),
+      x: joinPoint.x + (floatX - scene.lineX),
+      y: joinPoint.y + bob,
     };
     freeControl = null;
   }
-  if (join.y > hook.y - 8) join.y = hook.y - 8;
+  // A join on the bed stays level with the hook. Otherwise keep it above the hook eye.
+  if (scene.overDepthMm <= 1e-6 && join.y > hook.y - 8) join.y = hook.y - 8;
 
   const bristleTip = rotate({ x: floatX, y: floatTop }, pivot, rotationDeg);
   let shift = 0;
@@ -535,9 +552,24 @@ export function poseAt(input: PoseInput): AnimationPose {
   // does not read as a second line beside the fishing line.
   const lineSettled = done || (hookFall >= 0.98 && dip === 0);
   const useFreeCurve = Boolean(freeControl) && !lineSettled;
-  const lineKnots: Point[] = useFreeCurve
+  let lineKnots: Point[] = useFreeCurve
     ? [stemTop, stemTip, ...shotPoses]
     : [stemTop, stemTip, ...shotPoses, join, hook];
+  // Settled over depth: the hang meets the bed, then the extra line lies along it to the hook.
+  if (lineSettled && scene.overDepthMm > 1e-6) {
+    const contact = { x: floatX, y: scene.bedY + bob };
+    const laid: Point[] = [];
+    let reachedBed = false;
+    for (const point of [...shotPoses, join, hook]) {
+      if (!reachedBed && point.x > contact.x + 1.2) {
+        laid.push(contact);
+        reachedBed = true;
+      }
+      laid.push(point);
+    }
+    if (!reachedBed) laid.push(contact);
+    lineKnots = [stemTop, stemTip, ...laid];
+  }
   let linePath = lineThrough(
     lineKnots,
     scene.waterY,
@@ -550,6 +582,8 @@ export function poseAt(input: PoseInput): AnimationPose {
       hooklengthMm: rig.hooklength.lengthMm,
     },
     scene.width - 8,
+    Number.POSITIVE_INFINITY,
+    scene.overDepthMm > 1e-6 ? scene.bedY : Number.POSITIVE_INFINITY,
   );
   if (useFreeCurve && freeControl) {
     linePath += ` Q ${freeControl.x.toFixed(2)} ${freeControl.y.toFixed(2)} ${hook.x.toFixed(2)} ${hook.y.toFixed(2)}`;
